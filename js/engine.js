@@ -14,11 +14,12 @@
   const KNEE_BAN = { back_squat: 1, box_squat: 1, goblet_squat: 1, belt_squat: 1, split_squat: 1, reverse_lunge: 1, lunge: 1, rdl: 1, deadlift: 1, trap_rdl: 1 };
 
   const LIB = {
-    flat_bench: { n: 'Barbell Bench Press', m: 'Chest', eq: 'Barbell', rest: 150, inc: 5, cue: 'Feet planted, bar to the lower chest, press back over the shoulders.', alts: ['incline_db', 'machine_chest', 'flat_db_press', 'pec_deck'] },
+    flat_bench: { n: 'Barbell Bench Press', m: 'Chest', eq: 'Barbell', rest: 150, inc: 5, cue: 'Feet planted, bar to the lower chest, press back over the shoulders.', alts: ['flat_db_press', 'machine_chest', 'smith_bench', 'incline_db'] },
+    smith_bench: { n: 'Smith Flat Press', m: 'Chest', eq: 'Smith machine', rest: 150, inc: 5, cue: 'Same path as bench, the bar stays on the rails.', alts: ['flat_bench', 'flat_db_press', 'machine_chest'] },
     incline_db: { n: 'Incline DB Press', m: 'Chest', eq: 'Dumbbells', rest: 150, inc: 5, cue: 'About 30 degrees. Deep stretch, then drive.', alts: ['flat_bench', 'machine_incline', 'pec_deck'] },
     machine_incline: { n: 'Machine Incline Press', m: 'Chest', eq: 'Machine', rest: 150, inc: 5, alts: ['incline_db', 'flat_bench'] },
-    flat_db_press: { n: 'Flat DB Press', m: 'Chest', eq: 'Dumbbells', rest: 150, inc: 5, alts: ['flat_bench', 'machine_chest'] },
-    machine_chest: { n: 'Machine Chest Press', m: 'Chest', eq: 'Machine', rest: 150, inc: 5, alts: ['flat_bench', 'incline_db'] },
+    flat_db_press: { n: 'Flat DB Press', m: 'Chest', eq: 'Dumbbells', rest: 150, inc: 5, alts: ['flat_bench', 'machine_chest', 'smith_bench'] },
+    machine_chest: { n: 'Machine Chest Press', m: 'Chest', eq: 'Machine', rest: 150, inc: 5, alts: ['flat_bench', 'flat_db_press', 'smith_bench'] },
     pec_deck: { n: 'Machine Chest Fly', m: 'Chest', eq: 'Machine', rest: 75, inc: 2.5, small: 1, cue: 'Soft elbows. Squeeze for a second.', alts: ['db_fly', 'incline_db'] },
     db_fly: { n: 'DB Fly', m: 'Chest', eq: 'Dumbbells', rest: 75, inc: 2.5, small: 1, alts: ['pec_deck'] },
     cs_row: { n: 'Chest-Supported Row', m: 'Back', eq: 'Machine', rest: 120, inc: 5, cue: 'Chest on the pad. Pull elbows toward your hips.', alts: ['cable_row', 'machine_row', 'db_row'] },
@@ -93,7 +94,17 @@
   function addDays(k, n) { const d = pkey(k); d.setDate(d.getDate() + n); return dkey(d); }
   function dowMon(k) { return (pkey(k).getDay() + 6) % 7; }
   function weekStart(k) { return addDays(k, -dowMon(k)); }
-  function today() { return todayOverride || dkey(new Date()); }
+  function chicagoKey(date) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+    } catch (e) { return dkey(date); }
+  }
+  function chicagoHour(date) {
+    try {
+      return parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' }).format(date), 10);
+    } catch (e) { return date.getHours(); }
+  }
+  function today() { return todayOverride || chicagoKey(new Date()); }
   function setToday(k) { todayOverride = /^\d{4}-\d{2}-\d{2}$/.test(k || '') ? k : null; }
   function isPreview() { return !!todayOverride; }
   function fmtMon(k) { const d = pkey(k); return MONS[d.getMonth()] + ' ' + d.getDate(); }
@@ -236,6 +247,7 @@
     }
     if (!badStore && raw) {
       try { if (!storage.getItem(STORE_KEY + '.backup-v2.9')) storage.setItem(STORE_KEY + '.backup-v2.9', raw); } catch (e) {}
+      try { if (!storage.getItem(STORE_KEY + '.backup-v3.2')) storage.setItem(STORE_KEY + '.backup-v3.2', raw); } catch (e) {}
     }
     let plan = null, badPlan = false;
     if (praw) {
@@ -244,6 +256,9 @@
         badPlan = true;
         try { storage.setItem(PLAN_KEY + '.rescue-' + Date.now(), praw); } catch (e2) {}
       }
+    }
+    if (!badPlan && praw) {
+      try { if (!storage.getItem(PLAN_KEY + '.backup-v3.2')) storage.setItem(PLAN_KEY + '.backup-v3.2', praw); } catch (e) {}
     }
     const hadFit = !!(plan && plan.fit && Array.isArray(plan.fit.template) && plan.fit.template.length === 7);
     const priorFitV = plan && plan.fit ? (plan.fit.v || 1) : 0;
@@ -520,7 +535,7 @@
 
   return {
     STORE_KEY: STORE_KEY, PLAN_KEY: PLAN_KEY, CRUNCH_GOAL: CRUNCH_GOAL, LIB: LIB, LEGACY: LEGACY, KNEE_BAN: KNEE_BAN, DOW: DOW,
-    dkey: dkey, pkey: pkey, addDays: addDays, dowMon: dowMon, weekStart: weekStart, today: today, setToday: setToday, isPreview: isPreview,
+    dkey: dkey, pkey: pkey, addDays: addDays, dowMon: dowMon, weekStart: weekStart, today: today, setToday: setToday, isPreview: isPreview, chicagoKey: chicagoKey, chicagoHour: chicagoHour,
     fmtMon: fmtMon, fmtLong: fmtLong, fmtRange: fmtRange, fmtTime: fmtTime, diffDays: diffDays, clone: clone, uid: uid,
     defaultWeek: defaultWeek, resolveEx: resolveEx, migrateStore: migrateStore, migratePlan: migratePlan, load: load,
     normalizeDay: normalizeDay, dayFor: dayFor, setDay: setDay, setTemplateDay: setTemplateDay, swapDays: swapDays,

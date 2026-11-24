@@ -25,6 +25,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 input { color-scheme: dark; }
 #view { max-width: 480px; margin: 0 auto; padding: calc(14px + var(--sat)) 16px calc(108px + var(--sab)); }
 body.has-dock #view { padding-bottom: calc(176px + var(--sab)); }
+body:not(.has-dock) #view { padding-bottom: calc(120px + var(--sab)); }
 body.logging { overflow: hidden; }
 body.sheet-open { overflow: hidden; }
 .hidden { display: none !important; }
@@ -126,6 +127,18 @@ h3 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
 }
 .go:active { transform: scale(.98); }
 .go.tiny { width: auto; min-height: 44px; padding: 0 14px; box-shadow: none; font-size: 15px; }
+.go.alt { background: #1c1c28; box-shadow: none; border: 1px solid rgba(255,255,255,.12); color: white; }
+.actions { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; }
+.weekstat { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; text-align: center; }
+.weekstat b { display: block; font-size: 32px; letter-spacing: -.03em; }
+.weekstat span { color: var(--t2); font-size: 13px; font-weight: 700; }
+.cals { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cals b, .cal { text-align: center; font-size: 12px; }
+.cals b { color: var(--t3); font-weight: 800; padding: 4px 0; }
+.cal { min-height: 40px; border-radius: 10px; color: var(--t2); font-weight: 750; }
+.cal.hit { background: rgba(255, 90, 70, .22); color: white; }
+.cal.now { outline: 2px solid #ff5a4e; }
+.settools { display: flex; gap: 8px; }
 .texty {
   display: flex; align-items: center; justify-content: center; width: 100%;
   min-height: 48px; color: var(--t1); font-weight: 750; font-size: 16px;

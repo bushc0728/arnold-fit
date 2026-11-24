@@ -257,4 +257,9 @@ assert.strictEqual(migStore.keys().filter(k => k.indexOf('.backup-pre-ppl') >= 0
 assert.ok(!AF.countsAsCrunch({ endedAt: 1, kind: 'active', title: 'Hockey', place: 'off' }));
 assert.ok(AF.countsAsCrunch({ endedAt: 1, kind: 'lift', title: 'Push', place: 'crunch' }));
 
+const benchAlts = AF.alternatives('flat_bench', { code: 'PUSH' }, AF.migratePlan({}));
+['flat_db_press', 'machine_chest', 'smith_bench'].forEach(id => assert.ok(benchAlts.indexOf(id) >= 0, id));
+assert.strictEqual(AF.chicagoKey(new Date('2026-11-24T04:30:00Z')), '2026-11-23');
+assert.strictEqual(AF.chicagoKey(new Date('2026-11-24T18:00:00Z')), '2026-11-24');
+
 console.log('engine tests passed');

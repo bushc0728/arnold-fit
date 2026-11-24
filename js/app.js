@@ -10,7 +10,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function firstName() { return ((S.settings && S.settings.name) || 'Christopher').split(/\s+/)[0]; }
   function hello() {
-    const h = new Date().getHours();
+    const h = AF.chicagoHour(new Date());
     if (h < 5) return 'Hey';
     if (h < 12) return 'Morning';
     if (h < 17) return 'Afternoon';
@@ -96,8 +96,8 @@
     if (day.kind === 'active' || day.kind === 'hockey') return openActive(k, day.kind === 'hockey' ? 'hockey' : null);
     if (S.active && S.active.date === k) return openLog();
     if (S.active && !confirm('Discard the open workout and start this one?')) return;
-    const done = loggedOn(k);
-    if (done && !confirm('You already logged ' + done.title + '. Start another?')) return;
+    const doneLift = logsOn(k).find(isLift);
+    if (doneLift && day.kind === 'lift' && !confirm('You already logged ' + doneLift.title + '. Start another?')) return;
     S.active = buildWorkout(k, day);
     saveStore();
     haptic(15);
@@ -108,7 +108,7 @@
     if (S.active && S.active.date === k) return openLog();
     startDay(k, AF.dayFor(PE, k));
   }
-  const ACTS = { hockey: 'Hockey', mtb: 'Mountain bike', run: 'Run', other: 'Other' };
+  const ACTS = { hockey: 'Hockey', mtb: 'Mountain bike', walk: 'Walk', run: 'Run', other: 'Other' };
   function openActive(k, preset) {
     UI.editDate = k;
     UI.act = preset || null;
@@ -119,17 +119,18 @@
   function logActive() {
     const k = UI.editDate || AF.today();
     const id = UI.act;
-    if (!id || !ACTS[id]) { toast('Pick hockey, a ride, a run, or other'); return; }
-    const field = document.getElementById('actMin');
-    const raw = field ? field.value.trim() : (UI.actMin || '');
-    const mins = raw === '' ? null : Math.round(+raw);
-    if (raw !== '' && !(mins > 0 && mins < 600)) { toast('Check the minutes'); return; }
-    if (S.active && !confirm('Discard the open workout and log this?')) return;
-    S.active = null;
+    if (!id || !ACTS[id]) { toast('Pick what you did'); return; }
+    const minsRaw = (document.getElementById('actMin') || {}).value;
+    const distRaw = (document.getElementById('actDist') || {}).value;
+    const note = ((document.getElementById('actNote') || {}).value || '').trim();
+    const mins = minsRaw == null || String(minsRaw).trim() === '' ? null : Math.round(+minsRaw);
+    const dist = distRaw == null || String(distRaw).trim() === '' ? null : +distRaw;
+    if (mins != null && !(mins > 0 && mins < 600)) { toast('Check the minutes'); return; }
+    if (dist != null && !(dist >= 0 && dist < 200)) { toast('Check the distance'); return; }
     const title = ACTS[id];
     const w = {
-      id: AF.uid(), date: k, sessionKey: k + ':ACT-' + id, title: title, kind: 'active', code: 'ACT', place: 'off', activity: id,
-      startedAt: Date.now(), endedAt: Date.now(),
+      id: AF.uid(), date: k, sessionKey: k + ':ACT-' + id + '-' + AF.uid(), title: title, kind: 'active', code: 'ACT', place: 'off', activity: id, note: note, dist: dist,
+      startedAt: Date.now() - (mins || 0) * 60000, endedAt: Date.now(),
       exercises: mins ? [{ ex: 'act_' + id, name: title, mode: 'min', sets: [{ w: null, r: mins, done: true }], planned: 1 }] : [],
       summary: { durMin: mins || 0, sets: 0 },
     };
@@ -156,30 +157,50 @@
   function unfinished(w) {
     return (w.exercises || []).some(e => (e.sets || []).some(s => !s.done));
   }
+  function restLeft() {
+    if (!S.active || !S.active.restEnd) return null;
+    return (S.active.restEnd - Date.now()) / 1000;
+  }
   function startRest(sec) {
-    if (!sec) return;
-    rest = { total: sec, end: Date.now() + sec * 1000, fired: false };
+    if (!S.active || !sec) return;
+    S.active.restEnd = Date.now() + sec * 1000;
+    S.active.restTotal = sec;
+    S.active.restFired = false;
+    saveSoon();
     paintRest();
   }
   function paintRest() {
     const host = $('#rest');
     if (!host) return;
-    if (!rest) { host.innerHTML = ''; host.classList.add('off'); return; }
+    const rem = restLeft();
+    if (rem == null) { host.innerHTML = ''; host.classList.add('off'); return; }
     host.classList.remove('off');
-    const rem = Math.max(0, (rest.end - Date.now()) / 1000);
     host.innerHTML = '<div><div class="eyebrow">Rest</div><div class="tm" id="tm">' + (rem > 0 ? AF.fmtTime(Math.ceil(rem)) : 'Go') + '</div></div>'
       + '<button data-a="restAdj" data-v="-15">−15</button><button data-a="restAdj" data-v="15">+15</button><button class="go tiny" data-a="restSkip">Skip</button>';
   }
   function tick() {
     const el = $('#elapsed');
     if (el && S.active) el.textContent = AF.fmtTime((Date.now() - S.active.startedAt) / 1000);
-    if (!rest) return;
-    const rem = (rest.end - Date.now()) / 1000;
+    const rem = restLeft();
+    if (rem == null) return;
     const tm = $('#tm');
     if (tm) tm.textContent = rem > 0 ? AF.fmtTime(Math.ceil(rem)) : 'Go';
     const host = $('#rest');
+    if (host && !host.querySelector('#tm') && UI.logging) paintRest();
     if (host) host.classList.toggle('go-now', rem <= 0);
-    if (rem <= 0 && !rest.fired) { rest.fired = true; beep(); haptic([200, 80, 200]); setTimeout(() => { if (rest && rest.fired) { rest = null; paintRest(); } }, 2500); }
+    if (rem <= 0 && S.active && !S.active.restFired) {
+      S.active.restFired = true;
+      saveSoon();
+      beep();
+      haptic([200, 80, 200]);
+      setTimeout(() => {
+        if (S.active && S.active.restFired && restLeft() != null && restLeft() <= 0) {
+          S.active.restEnd = null;
+          saveSoon();
+          paintRest();
+        }
+      }, 2500);
+    }
   }
 
   function finish() {
@@ -191,10 +212,11 @@
     w.endedAt = Date.now();
     const sets = (w.exercises || []).reduce((n, e) => n + (e.sets || []).filter(s => s.done).length, 0);
     const mins = Math.round((w.endedAt - w.startedAt) / 60000);
-    w.summary = { durMin: mins > 0 ? mins : 0, sets: sets };
+    const vol = volumeOf(w);
+    const prs = prsOf(w);
+    w.summary = { durMin: mins > 0 ? mins : 0, sets: sets, volume: vol, prs: prs };
     S.workouts.push(w);
     S.active = null;
-    rest = null;
     UI.logging = false;
     saveStore();
     UI.mode = 'summary';
@@ -203,6 +225,44 @@
     render();
   }
 
+  function volumeOf(w) {
+    let v = 0;
+    (w.exercises || []).forEach(e => {
+      if ((e.mode || 'sets') !== 'sets') return;
+      (e.sets || []).forEach(s => { if (s.done && s.w && s.r) v += (+s.w) * (+s.r); });
+    });
+    return Math.round(v);
+  }
+  function prsOf(w) {
+    const out = [];
+    (w.exercises || []).forEach(e => {
+      const id = exId(e);
+      const done = (e.sets || []).filter(s => s.done && s.w && s.r);
+      if (!done.length) return;
+      const best = done.reduce((a, s) => (+s.w * (1 + +s.r / 30)) > (+a.w * (1 + +a.r / 30)) ? s : a, done[0]);
+      let prevW = 0;
+      (S.workouts || []).forEach(o => {
+        if (!o.endedAt || o.id === w.id) return;
+        (o.exercises || []).forEach(x => {
+          if ((x.ex || x.id) !== id) return;
+          (x.sets || []).forEach(s => { if (s.done && s.w) prevW = Math.max(prevW, +s.w); });
+        });
+      });
+      if (prevW && +best.w > prevW + 0.01) out.push(exName(e) + ' · ' + AF.wOut(best.w, unit) + ' ' + AF.unitLabel(unit));
+    });
+    return out;
+  }
+  function isLift(w) {
+    if (!w || !w.endedAt) return false;
+    if (w.kind === 'active' || w.kind === 'hockey' || w.kind === 'cardio') return false;
+    return w.kind === 'lift' || w.place === 'crunch' || (w.exercises || []).some(e => (e.sets || []).some(s => s.done && (s.w || s.r)));
+  }
+  function isActivity(w) {
+    return !!(w && w.endedAt && (w.kind === 'active' || w.kind === 'hockey' || w.kind === 'cardio'));
+  }
+  function logsOn(k) {
+    return (S.workouts || []).filter(w => w && w.date === k && w.endedAt).sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
+  }
   function hintsFor(w) {
     const out = [];
     (w.exercises || []).forEach(e => {
@@ -263,23 +323,42 @@
       + (kind === 'rest' ? '<button class="texty" data-a="trainAnyway">Train anyway</button>' : '')
       + '</section>';
   }
-  function dock() {
-    if (UI.logging || UI.tab !== 'today') return '';
-    const k = AF.today();
-    const day = AF.dayFor(PE, k);
-    if (S.active && S.active.date === k) return '<button class="go" data-a="resume">Resume workout</button>';
-    if (loggedOn(k) && !(S.active && S.active.date === k)) return '';
-    if (day.kind === 'rest') return '';
-    if (day.kind === 'active' || day.kind === 'hockey') return '<button class="go" data-a="start">Log activity</button>';
-    return '<button class="go" data-a="start">Start workout</button>';
-  }
+  function dock() { return ''; }
 
   function viewToday() {
     const k = AF.today();
-    let h = '<header class="top"><div><p class="kicker">' + esc(AF.fmtLong(k)) + '</p><h1>' + esc(hello() + ', ' + firstName()) + '</h1></div></header>';
+    const day = AF.dayFor(PE, k);
+    const activeHere = S.active && S.active.date === k;
+    const other = S.active && !activeHere;
+    let h = '<header class="top"><div><p class="kicker">' + esc(AF.fmtLong(k)) + '</p><h1>' + esc(day.title) + '</h1></div></header>';
     if (badStore) h += '<div class="banner">Saved data could not be read. A copy is still on this phone.</div>';
-    if (S.active && S.active.date !== k) h += '<button class="banner tap" data-a="resume">' + esc(S.active.title) + ' is still open · Resume</button>';
-    h += recoveryStrip(k) + hero(k) + crunchCard(k) + habitsCard(k);
+    if (day.note) h += '<p class="lede" style="margin:0 2px 12px">' + esc(day.note) + '</p>';
+    if (other) h += '<button class="banner tap" data-a="resume">' + esc(S.active.title) + ' is still open · Resume</button>';
+    const startLabel = activeHere ? 'Resume workout' : (day.kind === 'rest' ? 'Start an empty workout' : 'Start ' + day.title);
+    const startAct = activeHere ? 'resume' : (day.kind === 'rest' ? 'startEmpty' : 'start');
+    h += '<div class="actions">';
+    h += '<button class="go" data-a="' + startAct + '">' + esc(startLabel) + '</button>';
+    h += '<button class="go alt" data-a="different">Do a different day</button>';
+    h += '<button class="go alt" data-a="logSheet">Log an activity</button>';
+    h += '</div>';
+    if (day.items && day.items.length) {
+      h += '<ul class="planlist card" style="padding:8px 16px">';
+      day.items.forEach(it => {
+        const lib = AF.resolveEx(it.id, PE);
+        h += '<li><span>' + esc(lib.n) + '</span><b>' + esc(AF.prescript(it, unit, PE)) + '</b></li>';
+      });
+      h += '</ul>';
+    }
+    h += '<button class="move-today" data-a="moveTomorrow">Move to tomorrow</button>';
+    const logs = logsOn(k);
+    if (logs.length) {
+      h += '<h2>Logged today</h2><div class="stack">';
+      logs.forEach(w => {
+        const bits = [w.summary && w.summary.durMin ? w.summary.durMin + ' min' : '', w.dist ? w.dist + ' mi' : '', w.note || '', AF.loggedLine(w, unit, PE)].filter(Boolean);
+        h += '<button class="dayrow" data-a="openSession" data-id="' + esc(w.id) + '"><span class="grow"><b>' + esc(w.title || 'Session') + '</b><small>' + esc(bits.join(' · ')) + '</small></span><span class="chev">›</span></button>';
+      });
+      h += '</div>';
+    }
     return h;
   }
   function habitsCard(k) {
@@ -328,8 +407,9 @@
       if (!w.endedAt) return;
       (w.exercises || []).forEach(e => {
         const id = exId(e);
-        if (!id || seen[id]) return;
-        if (!(e.sets || []).some(s => s && s.done)) return;
+        if (!id || seen[id] || String(id).indexOf('act_') === 0) return;
+        if ((e.mode || 'sets') !== 'sets') return;
+        if (!(e.sets || []).some(s => s && s.done && s.w)) return;
         seen[id] = w.date;
       });
     });
@@ -352,29 +432,50 @@
     return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Top ' + (mode === 'w' ? 'weight' : 'reps') + ' over time"><text class="yl" x="2" y="' + (Y(y1) + 4) + '">' + esc(yTop) + '</text><text class="yl" x="2" y="' + Y(y0) + '">' + esc(yBot) + '</text><path d="' + d + '"/><g>' + dots + '</g><text class="xl" x="' + L + '" y="' + (H - 6) + '">' + esc(AF.fmtMon(pts[0].date)) + '</text><text class="xl" x="' + (W - R) + '" y="' + (H - 6) + '" text-anchor="end">' + esc(AF.fmtMon(pts[pts.length - 1].date)) + '</text></svg>';
   }
   function viewHistory() {
+    const k = AF.today();
+    const ws = AF.weekStart(k);
+    const we = AF.addDays(ws, 6);
+    const weekLogs = (S.workouts || []).filter(w => w.endedAt && w.date >= ws && w.date <= we);
+    const lifts = weekLogs.filter(isLift).length;
+    const acts = weekLogs.filter(isActivity).length;
     const ids = exerciseOptions();
     if (!UI.chart || ids.indexOf(UI.chart) < 0) UI.chart = ids[0] || null;
-    let h = '<header class="top"><div><p class="kicker">History</p><h1>Your lifts</h1></div></header>';
-    if (!ids.length) {
-      h += '<section class="card empty"><h2>No workouts yet</h2><p>Finish one and the chart starts here.</p></section>';
-      return h;
-    }
-    const id = UI.chart, pts = AF.topSeries(S.workouts, id), mode = AF.chartValue(pts);
-    const lib = AF.resolveEx(id, PE);
-    h += '<section class="card chartcard"><div class="chips scroll">' + ids.map(x => '<button data-a="pickChart" data-id="' + esc(x) + '" class="' + (x === id ? 'on' : '') + '">' + esc(AF.resolveEx(x, PE).n) + '</button>').join('') + '</div>';
-    h += '<h2>' + esc(lib.n) + '</h2><p class="fine">' + (mode === 'r' ? 'Top reps each day.' : 'Top weight each day.') + '</p>';
-    h += pts.length && mode ? chartSVG(pts, mode) : '<p>No numbers for this one yet.</p>';
-    h += '</section>';
-    const recent = (S.workouts || []).filter(w => w.endedAt).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.endedAt || 0) - (a.endedAt || 0)).slice(0, 8);
+    let h = '<header class="top"><div><p class="kicker">History</p><h1>' + esc(AF.fmtRange(ws)) + '</h1></div></header>';
+    h += '<section class="card weekstat"><div><b>' + lifts + '</b><span>of 4 lifts</span></div><div><b>' + acts + '</b><span>activities</span></div></section>';
+    h += monthCal(k);
+    if (ids.length) {
+      const id = UI.chart, pts = AF.topSeries(S.workouts, id), mode = AF.chartValue(pts);
+      const lib = AF.resolveEx(id, PE);
+      const best = pts.filter(p => p.w > 0).reduce((a, p) => Math.max(a, p.w), 0);
+      h += '<section class="card chartcard"><div class="chips scroll">' + ids.map(x => '<button data-a="pickChart" data-id="' + esc(x) + '" class="' + (x === id ? 'on' : '') + '">' + esc(AF.resolveEx(x, PE).n) + '</button>').join('') + '</div>';
+      h += '<h2>' + esc(lib.n) + '</h2><p class="fine">' + (best ? 'Best ' + AF.wOut(best, unit) + ' ' + AF.unitLabel(unit) + ' · ' : '') + (mode === 'r' ? 'Top reps.' : 'Top weight.') + '</p>';
+      h += pts.length && mode ? chartSVG(pts, mode) : '<p>No numbers yet.</p>';
+      h += '</section>';
+    } else h += '<section class="card empty"><h2>No workouts yet</h2><p>Finish one and the chart starts here.</p></section>';
+    const recent = (S.workouts || []).filter(w => w.endedAt).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.endedAt || 0) - (a.endedAt || 0)).slice(0, 12);
     if (recent.length) {
-      h += '<h2>Recent</h2><div class="stack">';
+      h += '<h2>Sessions</h2><div class="stack">';
       recent.forEach(w => {
-        const line = AF.loggedLine(w, unit, PE) || (w.kind === 'hockey' ? 'Logged' : 'Logged');
-        h += '<button class="dayrow" data-a="openSession" data-id="' + esc(w.id) + '"><span class="datebox"><b>' + AF.DOW[AF.dowMon(w.date)] + '</b><span>' + AF.pkey(w.date).getDate() + '</span></span><span class="grow"><b>' + esc(w.title || 'Workout') + '</b><small>' + esc(line) + '</small></span><span class="chev">›</span></button>';
+        const line = [w.summary && w.summary.durMin ? w.summary.durMin + ' min' : '', w.dist ? w.dist + ' mi' : '', AF.loggedLine(w, unit, PE) || w.note || 'Logged'].filter(Boolean).join(' · ');
+        h += '<button class="dayrow" data-a="openSession" data-id="' + esc(w.id) + '"><span class="datebox"><b>' + AF.DOW[AF.dowMon(w.date)] + '</b><span>' + AF.pkey(w.date).getDate() + '</span></span><span class="grow"><b>' + esc(w.title || 'Session') + '</b><small>' + esc(line) + '</small></span><span class="chev">›</span></button>';
       });
       h += '</div>';
     }
     return h;
+  }
+  function monthCal(k) {
+    const d = AF.pkey(k);
+    const y = d.getFullYear(), m = d.getMonth(), days = new Date(y, m + 1, 0).getDate();
+    const start = (new Date(y, m, 1).getDay() + 6) % 7;
+    const have = {};
+    (S.workouts || []).forEach(w => { if (w.endedAt) have[w.date] = (have[w.date] || 0) + 1; });
+    let cells = '';
+    for (let i = 0; i < start; i++) cells += '<i></i>';
+    for (let day = 1; day <= days; day++) {
+      const key = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+      cells += '<button class="cal ' + (key === k ? 'now' : '') + (have[key] ? ' hit' : '') + '" data-a="calDay" data-date="' + key + '">' + day + '</button>';
+    }
+    return '<section class="card calcard"><div class="cals">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => '<b>' + x + '</b>').join('') + cells + '</div></section>';
   }
 
   function render() {
@@ -409,6 +510,7 @@
     body += '<div class="bar"><i style="width:' + (pr.p * 100) + '%"></i></div>';
     if (w.note) body += '<p class="lognote">' + esc(w.note) + '</p>';
     (w.exercises || []).forEach((e, ei) => { body += exerciseCard(e, ei); });
+    body += '<button class="addset wide" data-a="addDuring">Add exercise</button>';
     if (w.optional && w.optional.length) body += '<button class="addset wide" data-a="addOptional">Add optional arms</button>';
     log.classList.remove('hidden');
     log.innerHTML = '<div class="logscroll">' + body + '</div><div class="logdock"><div id="rest" class="rest off"></div><button class="go" data-a="finish">Finish workout</button></div>';
@@ -442,7 +544,7 @@
           + '<input inputmode="numeric" data-f="r" data-ei="' + ei + '" data-si="' + si + '" value="' + (s.r == null ? '' : esc(s.r)) + '" aria-label="Reps set ' + (si + 1) + '">'
           + '<button class="chk ' + (s.done ? 'on' : '') + '" data-a="toggleSet" data-ei="' + ei + '" data-si="' + si + '" aria-label="Complete set ' + (si + 1) + '">' + CHECK + '</button></div>';
       });
-      h += '<button class="addset" data-a="addSet" data-ei="' + ei + '">Add set</button>';
+      h += '<div class="settools"><button class="addset" data-a="addSet" data-ei="' + ei + '">Add set</button>' + (e.sets.length > 1 ? '<button class="addset" data-a="rmSet" data-ei="' + ei + '">Remove set</button>' : '') + '</div>';
     }
     return h + '</article>';
   }
@@ -477,6 +579,8 @@
     if (UI.mode === 'planSwap') return planSwapHTML();
     if (UI.mode === 'train') return trainHTML();
     if (UI.mode === 'active') return activeHTML();
+    if (UI.mode === 'different') return differentHTML();
+    if (UI.mode === 'addlog') return swapHTML();
     if (UI.mode === 'day') return dayHTML();
     if (UI.mode === 'move') return moveHTML();
     if (UI.mode === 'add') return addHTML();
@@ -488,7 +592,11 @@
     if (!w) return '';
     const sm = w.summary || {};
     const hints = hintsFor(w);
-    let h = '<div class="grab"></div><p class="eyebrow">Saved</p><h3>' + esc(w.title || 'Workout') + '</h3><p class="lede">' + [sm.durMin ? sm.durMin + ' min' : '', sm.sets ? sm.sets + ' sets' : 'Logged'].filter(Boolean).join(' · ') + '</p>';
+    const vol = sm.volume != null ? sm.volume : volumeOf(w);
+    const volN = vol ? (unit === 'kg' ? Math.round(vol / 2.20462) : Math.round(vol)) : 0;
+    const prs = sm.prs || [];
+    let h = '<div class="grab"></div><p class="eyebrow">Saved</p><h3>' + esc(w.title || 'Workout') + '</h3><p class="lede">' + [sm.durMin ? sm.durMin + ' min' : '', sm.sets ? sm.sets + ' sets' : '', volN ? volN.toLocaleString('en-US') + ' ' + AF.unitLabel(unit) : ''].filter(Boolean).join(' · ') + '</p>';
+    if (prs.length) h += '<div class="sugblock"><p>PRs</p>' + prs.map(t => '<p>' + esc(t) + '</p>').join('') + '</div>';
     if (hints.length) h += '<div class="sugblock">' + hints.map(t => '<p>' + esc(t) + '</p>').join('') + '</div>';
     h += sessionBody(w);
     h += '<button class="go" data-a="closeSheet">Done</button>';
@@ -510,25 +618,43 @@
       return '<li><b>' + esc(exName(e)) + '</b><span>' + esc(detail) + '</span></li>';
     }).join('') + '</ul>';
   }
-  function swapHTML() {
-    const e = S.active && S.active.exercises[UI.swapEi];
-    if (!e) return '';
-    const day = { code: S.active.code };
-    const ids = AF.alternatives(exId(e), day, PE).filter(id => id !== exId(e));
-    let h = '<div class="grab"></div><h3>Swap ' + esc(exName(e)) + '</h3><p class="fine">Same muscle. Sets and reps stay.</p>';
-    if (!ids.length) h += '<p>No alternatives saved for this one.</p>';
-    ids.forEach(id => {
+  function swapList(ids) {
+    return ids.map(id => {
       const lib = AF.LIB[id] || AF.resolveEx(id, PE);
-      h += '<button class="choice" data-a="doSwap" data-id="' + esc(id) + '"><b>' + esc(lib.n) + '</b><small>' + esc([lib.m, lib.eq].filter(Boolean).join(' · ')) + '</small></button>';
-    });
+      return '<button class="choice" data-a="' + (UI.mode === 'addlog' ? 'addDuringEx' : 'doSwap') + '" data-id="' + esc(id) + '"><b>' + esc(lib.n) + '</b><small>' + esc([lib.m, lib.eq].filter(Boolean).join(' · ')) + '</small></button>';
+    }).join('');
+  }
+  function swapHTML() {
+    const adding = UI.mode === 'addlog';
+    const e = !adding && S.active && S.active.exercises[UI.swapEi];
+    if (!adding && !e) return '';
+    const day = { code: S.active && S.active.code };
+    const q = (UI.swapQ || '').trim().toLowerCase();
+    const base = e ? AF.alternatives(exId(e), day, PE).filter(id => id !== exId(e)) : [];
+    const pool = q ? Object.keys(AF.LIB).filter(id => AF.LIB[id].n.toLowerCase().indexOf(q) >= 0 || (AF.LIB[id].m || '').toLowerCase().indexOf(q) >= 0) : base;
+    let h = '<div class="grab"></div><h3>' + (adding ? 'Add exercise' : 'Swap ' + esc(exName(e))) + '</h3>';
+    if (!adding) h += '<div class="seg"><button class="' + (UI.swapAlways ? '' : 'on') + '" data-a="swapScope" data-v="0">Just today</button><button class="' + (UI.swapAlways ? 'on' : '') + '" data-a="swapScope" data-v="1">Always</button></div>';
+    h += '<label class="field">Search<input data-swapq="1" value="' + esc(UI.swapQ || '') + '" placeholder="Bench, row, curl…"></label>';
+    h += swapList(pool.slice(0, 12));
+    if (!pool.length) h += '<p class="fine">No matches. Add your own below.</p>';
+    h += '<label class="field">Custom exercise<input id="customName" value="' + esc(UI.customName || '') + '" placeholder="Name it"></label>';
+    h += '<button class="go alt" data-a="addCustom">Add custom</button>';
     return h + '<button class="texty" data-a="sheetBack">Cancel</button>';
+  }
+  function differentHTML() {
+    const opts = [['PUSH', 'Push'], ['PULL', 'Pull'], ['LEGS', 'Legs'], ['ARMS', 'Arms'], ['EMPTY', 'Empty workout']];
+    let h = '<div class="grab"></div><h3>Do something else</h3><p class="fine">The plan stays. This is just today.</p>';
+    opts.forEach(o => { h += '<button class="choice" data-a="startCode" data-code="' + o[0] + '"><b>' + o[1] + '</b></button>'; });
+    return h;
   }
   function activeHTML() {
     let h = '<div class="grab"></div><h3>Active day</h3><p class="fine">Pick one. Minutes are optional.</p><div class="acts">';
     Object.keys(ACTS).forEach(id => {
       h += '<button class="act ' + (UI.act === id ? 'on' : '') + '" data-a="pickAct" data-act="' + id + '">' + ACTS[id] + '</button>';
     });
-    h += '</div><label class="field">Minutes<input id="actMin" inputmode="numeric" placeholder="Optional" value="' + esc(UI.actMin || '') + '"></label>';
+    h += '</div><label class="field">Minutes<input id="actMin" inputmode="numeric" placeholder="How long" value="' + esc(UI.actMin || '') + '"></label>';
+    h += '<label class="field">Distance, miles<input id="actDist" inputmode="decimal" placeholder="Optional" value="' + esc(UI.actDist || '') + '"></label>';
+    h += '<label class="field">Note<input id="actNote" placeholder="Optional" value="' + esc(UI.actNote || '') + '"></label>';
     h += '<button class="go" data-a="logActive">Log it</button>';
     return h;
   }
@@ -627,6 +753,47 @@
     return h;
   }
 
+  function applySwap(id) {
+    const e = S.active && S.active.exercises[UI.swapEi];
+    if (!e) return;
+    const from = exId(e);
+    const item = { id: id, sets: e.planned || e.sets.length, lo: exLo(e), hi: exHi(e), mode: 'sets' };
+    const fresh = buildEx(item);
+    fresh.sets.forEach((s, i) => { if (e.sets[i] && e.sets[i].done) fresh.sets[i] = e.sets[i]; });
+    S.active.exercises[UI.swapEi] = fresh;
+    const always = !!UI.swapAlways;
+    if (always) rememberSwap(from, id, S.active.code);
+    saveStore();
+    UI.mode = null;
+    render();
+    toast(always ? 'Swapped from now on' : 'Swapped for today');
+  }
+  function rememberSwap(fromId, toId, code) {
+    function patch(day) {
+      if (!day || !Array.isArray(day.items)) return day;
+      if (code && day.code && day.code !== code) return day;
+      let hit = false;
+      const items = day.items.map(it => {
+        if (!hit && it.id === fromId) { hit = true; return Object.assign({}, it, { id: toId }); }
+        return it;
+      });
+      return hit ? Object.assign({}, day, { items: items }) : day;
+    }
+    if (PE.fit && Array.isArray(PE.fit.template)) PE.fit.template = PE.fit.template.map(patch);
+    Object.keys((PE.fit && PE.fit.weeks) || {}).forEach(ws => {
+      Object.keys(PE.fit.weeks[ws] || {}).forEach(i => { PE.fit.weeks[ws][i] = patch(PE.fit.weeks[ws][i]); });
+    });
+    savePlan();
+  }
+  function addExerciseNow(id) {
+    if (!S.active) return;
+    const lib = AF.resolveEx(id, PE);
+    const item = { id: id, sets: lib.small ? 2 : 3, lo: lib.small ? 10 : 8, hi: lib.small ? 15 : 12, mode: lib.mode || 'sets' };
+    S.active.exercises.push(buildEx(item));
+    saveStore();
+    UI.mode = null;
+    render();
+  }
   function commitDay() {
     AF.setDay(PE, UI.editDate, UI.edit);
     savePlan();
@@ -637,11 +804,11 @@
     tab(el) { UI.tab = el.dataset.tab; UI.logging = false; UI.mode = null; render(); },
     start() { startToday(); },
     resume() { if (S.active) openLog(); },
-    minLog() { readLogInputs(); saveStore(); UI.logging = false; rest = null; render(); toast('Saved. Resume any time.'); },
+    minLog() { readLogInputs(); saveStore(); UI.logging = false; render(); toast('Saved. Resume any time.'); },
     discard() {
       if (!S.active) return;
       if (!confirm('Discard this workout?')) return;
-      S.active = null; rest = null; UI.logging = false; saveStore(); render(); toast('Discarded');
+      S.active = null; UI.logging = false; saveStore(); render(); toast('Discarded');
     },
     finish() { finish(); },
     toggleSet(el) {
@@ -653,7 +820,7 @@
       if (s.done && exMode(e) === 'sets') {
         if (s.r == null) s.r = exLo(e);
         if (unfinished(S.active)) startRest(e.rest || AF.resolveEx(exId(e), PE).rest || 90);
-        else rest = null;
+        else if (S.active) S.active.restEnd = null;
       }
       haptic(s.done ? 18 : 8);
       saveSoon();
@@ -666,28 +833,43 @@
       e.sets.push({ w: prev ? prev.w : null, r: exLo(e), done: false });
       saveSoon(); paintLog();
     },
+    rmSet(el) {
+      readLogInputs();
+      const e = S.active.exercises[+el.dataset.ei];
+      if (!e || e.sets.length < 2) return;
+      e.sets.pop();
+      saveSoon(); paintLog();
+    },
     addOptional() {
       if (!S.active || !S.active.optional) return;
       S.active.exercises = S.active.exercises.concat(S.active.optional);
       S.active.optional = [];
       saveSoon(); paintLog();
     },
-    openSwap(el) { readLogInputs(); UI.swapEi = +el.dataset.ei; UI.mode = 'swap'; paintSheet(); },
-    doSwap(el) {
-      const e = S.active && S.active.exercises[UI.swapEi];
-      if (!e) return;
-      const id = el.dataset.id;
-      const item = { id: id, sets: e.planned || e.sets.length, lo: exLo(e), hi: exHi(e), mode: 'sets' };
-      const fresh = buildEx(item);
-      fresh.sets.forEach((s, i) => { if (e.sets[i] && e.sets[i].done) fresh.sets[i] = e.sets[i]; });
-      S.active.exercises[UI.swapEi] = fresh;
-      saveSoon();
-      UI.mode = null;
-      render();
-      toast('Swapped');
+    openSwap(el) { readLogInputs(); UI.swapEi = +el.dataset.ei; UI.swapQ = ''; UI.swapAlways = false; UI.mode = 'swap'; paintSheet(); },
+    swapScope(el) { UI.swapAlways = el.dataset.v === '1'; paintSheet(); },
+    doSwap(el) { applySwap(el.dataset.id); },
+    addDuring() { readLogInputs(); UI.swapQ = ''; UI.mode = 'addlog'; paintSheet(); },
+    addDuringEx(el) { addExerciseNow(el.dataset.id); },
+    addCustom() {
+      const name = ((document.getElementById('customName') || {}).value || '').trim();
+      if (!name) { toast('Name the exercise'); return; }
+      const id = 'cx_' + AF.uid();
+      if (!PE.customEx || typeof PE.customEx !== 'object') PE.customEx = {};
+      const muscle = UI.mode === 'swap' && S.active && S.active.exercises[UI.swapEi] ? (AF.resolveEx(exId(S.active.exercises[UI.swapEi]), PE).m || 'Other') : 'Other';
+      PE.customEx[id] = { n: name, m: muscle };
+      savePlan();
+      if (UI.mode === 'addlog') addExerciseNow(id);
+      else applySwap(id);
     },
-    restAdj(el) { if (!rest) return; rest.end += (+el.dataset.v) * 1000; rest.fired = false; paintRest(); },
-    restSkip() { rest = null; paintRest(); },
+    restAdj(el) {
+      if (!S.active || !S.active.restEnd) return;
+      S.active.restEnd += (+el.dataset.v) * 1000;
+      S.active.restFired = false;
+      saveSoon();
+      paintRest();
+    },
+    restSkip() { if (S.active) S.active.restEnd = null; saveSoon(); paintRest(); },
     habit(el) {
       const id = el.dataset.id;
       if (!id) return;
@@ -711,6 +893,22 @@
       const i = S.workouts.findIndex(w => w.id === undoId);
       if (i >= 0) S.workouts.splice(i, 1);
       undoId = null; saveStore(); render(); toast('Undone');
+    },
+    different() { UI.mode = 'different'; paintSheet(); },
+    logSheet() { openActive(AF.today(), null); },
+    startEmpty() { startDay(AF.today(), { kind: 'lift', code: 'CUSTOM', title: 'Workout', place: 'crunch', note: 'Add whatever you want.', items: [], optional: [] }); },
+    startCode(el) {
+      UI.mode = null; closeSheet(true);
+      if (el.dataset.code === 'EMPTY') { actions.startEmpty(); return; }
+      const d = dayByCode(el.dataset.code);
+      if (d) startDay(AF.today(), d);
+    },
+    calDay(el) {
+      const logs = logsOn(el.dataset.date);
+      if (!logs.length) { toast('Nothing logged'); return; }
+      UI.sessionId = logs[0].id;
+      UI.mode = 'session';
+      paintSheet();
     },
     trainAnyway() { UI.mode = 'train'; paintSheet(); },
     trainCode(el) {
@@ -789,8 +987,9 @@
     },
     openActive(el) { openActive(AF.today(), el && el.dataset.act); },
     pickAct(el) {
-      const field = document.getElementById('actMin');
-      UI.actMin = field ? field.value : (UI.actMin || '');
+      UI.actMin = (document.getElementById('actMin') || {}).value || '';
+      UI.actDist = (document.getElementById('actDist') || {}).value || '';
+      UI.actNote = (document.getElementById('actNote') || {}).value || '';
       UI.act = el.dataset.act;
       paintSheet();
     },
@@ -843,6 +1042,13 @@
   document.body.addEventListener('input', ev => {
     const t = ev.target;
     if (t.dataset.f && S.active) { applyLogInput(t); saveSoon(); }
+    if (t.dataset.swapq != null) {
+      UI.swapQ = t.value;
+      const pos = t.selectionStart;
+      paintSheet();
+      const again = document.querySelector('[data-swapq]');
+      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
+    }
     if (t.dataset.planw && UI.edit) {
       const it = UI.edit.items[+t.dataset.i];
       if (!it) return;
@@ -862,7 +1068,8 @@
     unit = AF.unitOf(S);
     render();
     setInterval(tick, 250);
-    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    const nosw = new URLSearchParams(location.search).get('nosw') === '1';
+    if ('serviceWorker' in navigator && location.protocol !== 'file:' && !nosw) {
       const had = !!navigator.serviceWorker.controller;
       let once = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
