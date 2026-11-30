@@ -209,6 +209,7 @@
     if (!s.settings || typeof s.settings !== 'object') s.settings = {};
     if (!s.fit3 || typeof s.fit3 !== 'object') s.fit3 = {};
     if (!s.fit3.crunch || typeof s.fit3.crunch !== 'object') s.fit3.crunch = {};
+    if (!s.checks || typeof s.checks !== 'object' || Array.isArray(s.checks)) s.checks = {};
     migrateHabits(s);
     if (!s.v || s.v < 6) s.v = 6;
     return s;
@@ -248,6 +249,7 @@
     if (!badStore && raw) {
       try { if (!storage.getItem(STORE_KEY + '.backup-v2.9')) storage.setItem(STORE_KEY + '.backup-v2.9', raw); } catch (e) {}
       try { if (!storage.getItem(STORE_KEY + '.backup-v3.2')) storage.setItem(STORE_KEY + '.backup-v3.2', raw); } catch (e) {}
+      try { if (!storage.getItem(STORE_KEY + '.backup-v3.3')) storage.setItem(STORE_KEY + '.backup-v3.3', raw); } catch (e) {}
     }
     let plan = null, badPlan = false;
     if (praw) {
@@ -259,6 +261,7 @@
     }
     if (!badPlan && praw) {
       try { if (!storage.getItem(PLAN_KEY + '.backup-v3.2')) storage.setItem(PLAN_KEY + '.backup-v3.2', praw); } catch (e) {}
+      try { if (!storage.getItem(PLAN_KEY + '.backup-v3.3')) storage.setItem(PLAN_KEY + '.backup-v3.3', praw); } catch (e) {}
     }
     const hadFit = !!(plan && plan.fit && Array.isArray(plan.fit.template) && plan.fit.template.length === 7);
     const priorFitV = plan && plan.fit ? (plan.fit.v || 1) : 0;
@@ -358,10 +361,11 @@
     })).filter(g => g.ids.length);
   }
 
-  function lastPerf(workouts, exId) {
+  function lastPerf(workouts, exId, beforeDate) {
     let best = null;
     (workouts || []).forEach(w => {
       if (!w || !w.endedAt) return;
+      if (beforeDate && w.date > beforeDate) return;
       (w.exercises || []).forEach(e => {
         if ((e.ex || e.id) !== exId) return;
         const sets = (e.sets || []).filter(s => s && s.done && (s.r != null || s.w != null));

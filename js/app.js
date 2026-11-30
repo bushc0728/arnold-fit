@@ -66,9 +66,13 @@
     return { t: t, d: d, p: t ? d / t : 0 };
   }
 
-  function buildEx(it) {
+  function viewDate() {
+    const t = AF.today();
+    return UI.logDate && UI.logDate <= t ? UI.logDate : t;
+  }
+  function buildEx(it, date) {
     const lib = AF.resolveEx(it.id, PE);
-    const last = AF.lastPerf(S.workouts, it.id);
+    const last = AF.lastPerf(S.workouts, it.id, date || viewDate());
     const filled = AF.prefill(it, last, unit, PE);
     return {
       ex: it.id, id: it.id, name: lib.n, muscle: lib.m, mode: it.mode || lib.mode || 'sets',
@@ -81,7 +85,7 @@
       id: AF.uid(), date: k, sessionKey: k + ':' + (day.code || 'X'),
       title: day.title, kind: day.kind, code: day.code, place: day.place || null, note: day.note || '',
       startedAt: Date.now(), endedAt: null,
-      exercises: (day.items || []).map(buildEx),
+      exercises: (day.items || []).map(it => buildEx(it, k)),
       optional: (day.optional || []).map(buildEx),
     };
   }
@@ -90,7 +94,13 @@
     return t ? AF.normalizeDay(AF.clone(t), PE) : null;
   }
 
-  function openLog() { UI.logging = true; UI.tab = 'today'; render(); }
+  function openLog() {
+    const fresh = !UI.logging;
+    UI.logging = true;
+    UI.tab = 'today';
+    if (fresh && !navApplying) history.pushState(snapshot(), '');
+    render();
+  }
   function startDay(k, day) {
     if (!day || day.kind === 'rest') return;
     if (day.kind === 'active' || day.kind === 'hockey') return openActive(k, day.kind === 'hockey' ? 'hockey' : null);
@@ -104,17 +114,19 @@
     openLog();
   }
   function startToday() {
-    const k = AF.today();
+    const k = viewDate();
     if (S.active && S.active.date === k) return openLog();
     startDay(k, AF.dayFor(PE, k));
   }
   const ACTS = { hockey: 'Hockey', mtb: 'Mountain bike', walk: 'Walk', run: 'Run', other: 'Other' };
   function openActive(k, preset) {
-    UI.editDate = k;
+    UI.editDate = k || viewDate();
+    UI.editId = null;
     UI.act = preset || null;
     UI.actMin = '';
-    UI.mode = 'active';
-    paintSheet();
+    UI.actDist = '';
+    UI.actNote = '';
+    openMode('active');
   }
   function logActive() {
     const k = UI.editDate || AF.today();
@@ -129,14 +141,17 @@
     if (dist != null && !(dist >= 0 && dist < 200)) { toast('Check the distance'); return; }
     const title = ACTS[id];
     const w = {
-      id: AF.uid(), date: k, sessionKey: k + ':ACT-' + id + '-' + AF.uid(), title: title, kind: 'active', code: 'ACT', place: 'off', activity: id, note: note, dist: dist,
+      id: UI.editId || AF.uid(), date: k, sessionKey: k + ':ACT-' + id + '-' + (UI.editId || AF.uid()), title: title, kind: 'active', code: 'ACT', place: 'off', activity: id, note: note, dist: dist,
       startedAt: Date.now() - (mins || 0) * 60000, endedAt: Date.now(),
       exercises: mins ? [{ ex: 'act_' + id, name: title, mode: 'min', sets: [{ w: null, r: mins, done: true }], planned: 1 }] : [],
       summary: { durMin: mins || 0, sets: 0 },
     };
-    S.workouts.push(w);
-    undoId = w.id;
+    const ix = UI.editId ? S.workouts.findIndex(x => x.id === UI.editId) : -1;
+    if (ix >= 0) S.workouts[ix] = w; else { S.workouts.push(w); undoId = w.id; }
+    UI.editId = null;
+    markWorkout(k);
     UI.mode = null;
+    if (!navApplying) history.replaceState(snapshot(), '');
     saveStore();
     haptic([16, 30, 16]);
     render();
@@ -215,12 +230,14 @@
     const vol = volumeOf(w);
     const prs = prsOf(w);
     w.summary = { durMin: mins > 0 ? mins : 0, sets: sets, volume: vol, prs: prs };
+    markWorkout(w.date);
     S.workouts.push(w);
     S.active = null;
     UI.logging = false;
     saveStore();
     UI.mode = 'summary';
     UI.summaryId = w.id;
+    if (!navApplying) history.replaceState(snapshot(), '');
     haptic([18, 40, 18]);
     render();
   }
@@ -243,6 +260,7 @@
       let prevW = 0;
       (S.workouts || []).forEach(o => {
         if (!o.endedAt || o.id === w.id) return;
+        if (w.date && (o.date > w.date || (o.date === w.date && (o.endedAt || 0) > (w.endedAt || 0)))) return;
         (o.exercises || []).forEach(x => {
           if ((x.ex || x.id) !== id) return;
           (x.sets || []).forEach(s => { if (s.done && s.w) prevW = Math.max(prevW, +s.w); });
@@ -325,15 +343,42 @@
   }
   function dock() { return ''; }
 
+  const CHECK3 = [{ id: 'steps', label: '10k steps' }, { id: 'workout', label: 'Workout' }, { id: 'bible', label: 'Bible' }];
+  function checkOn(k, id) {
+    const c = (S.checks && S.checks[k]) || {};
+    if (id === 'workout') {
+      if (c.workout === false) return false;
+      if (c.workout === true) return true;
+      return logsOn(k).some(w => isLift(w) || isActivity(w));
+    }
+    return !!c[id];
+  }
+  function checkCount(k) { return CHECK3.filter(x => checkOn(k, x.id)).length; }
+  function markWorkout(k) {
+    if (!k) return;
+    if (!S.checks || typeof S.checks !== 'object') S.checks = {};
+    S.checks[k] = S.checks[k] || {};
+    S.checks[k].workout = true;
+  }
+  function checkCard(k) {
+    const n = checkCount(k);
+    return '<section class="card" id="check3"><div class="row"><h3>Checklist</h3><b>' + n + '/3</b></div><div class="habitlist">'
+      + CHECK3.map(x => '<button class="habit ' + (checkOn(k, x.id) ? 'on' : '') + '" data-a="check3" data-id="' + x.id + '" aria-pressed="' + (checkOn(k, x.id) ? 'true' : 'false') + '"><span class="chk ' + (checkOn(k, x.id) ? 'on' : '') + '">' + CHECK + '</span><span class="grow">' + x.label + '</span></button>').join('')
+      + '</div></section>';
+  }
   function viewToday() {
-    const k = AF.today();
+    const real = AF.today();
+    const k = viewDate();
     const day = AF.dayFor(PE, k);
     const activeHere = S.active && S.active.date === k;
     const other = S.active && !activeHere;
-    let h = '<header class="top"><div><p class="kicker">' + esc(AF.fmtLong(k)) + '</p><h1>' + esc(day.title) + '</h1></div></header>';
+    const chip = k === real ? 'Today' : AF.fmtLong(k);
+    let h = '<header class="top"><div><p class="kicker">' + esc(AF.fmtLong(k)) + '</p><h1>' + esc(day.title) + '</h1></div><button class="datechip" data-a="pickDate">' + esc(chip) + '</button></header>';
+    if (k !== real) h += '<p class="lede" style="margin:-6px 2px 12px">Logging a past day. No future dates.</p>';
     if (badStore) h += '<div class="banner">Saved data could not be read. A copy is still on this phone.</div>';
     if (day.note) h += '<p class="lede" style="margin:0 2px 12px">' + esc(day.note) + '</p>';
     if (other) h += '<button class="banner tap" data-a="resume">' + esc(S.active.title) + ' is still open · Resume</button>';
+    h += checkCard(k);
     const startLabel = activeHere ? 'Resume workout' : (day.kind === 'rest' ? 'Start an empty workout' : 'Start ' + day.title);
     const startAct = activeHere ? 'resume' : (day.kind === 'rest' ? 'startEmpty' : 'start');
     h += '<div class="actions">';
@@ -349,13 +394,13 @@
       });
       h += '</ul>';
     }
-    h += '<button class="move-today" data-a="moveTomorrow">Move to tomorrow</button>';
+    if (k === real) h += '<button class="move-today" data-a="moveTomorrow">Move to tomorrow</button>';
     const logs = logsOn(k);
     if (logs.length) {
       h += '<h2>Logged today</h2><div class="stack">';
       logs.forEach(w => {
         const bits = [w.summary && w.summary.durMin ? w.summary.durMin + ' min' : '', w.dist ? w.dist + ' mi' : '', w.note || '', AF.loggedLine(w, unit, PE)].filter(Boolean);
-        h += '<button class="dayrow" data-a="openSession" data-id="' + esc(w.id) + '"><span class="grow"><b>' + esc(w.title || 'Session') + '</b><small>' + esc(bits.join(' · ')) + '</small></span><span class="chev">›</span></button>';
+        h += '<button class="dayrow" data-a="openSession" data-id="' + esc(w.id) + '"><span class="grow"><b>' + esc(w.title || 'Session') + '</b><small>' + esc(bits.join(' · ')) + '</small></span><span class="chev">Edit</span></button>';
       });
       h += '</div>';
     }
@@ -473,7 +518,9 @@
     for (let i = 0; i < start; i++) cells += '<i></i>';
     for (let day = 1; day <= days; day++) {
       const key = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
-      cells += '<button class="cal ' + (key === k ? 'now' : '') + (have[key] ? ' hit' : '') + '" data-a="calDay" data-date="' + key + '">' + day + '</button>';
+      const future = key > AF.today();
+      const n = checkCount(key);
+      cells += '<button class="cal ' + (key === k ? 'now' : '') + (have[key] ? ' hit' : '') + (future ? ' future' : '') + ' c' + n + '" data-a="calDay" data-date="' + key + '"' + (future ? ' disabled' : '') + '><span>' + day + '</span><i></i></button>';
     }
     return '<section class="card calcard"><div class="cals">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => '<b>' + x + '</b>').join('') + cells + '</div></section>';
   }
@@ -506,7 +553,7 @@
     const y = sc ? sc.scrollTop : 0;
     const w = S.active;
     const pr = progress(w);
-    let body = '<header class="loghead"><button class="icon" data-a="minLog" aria-label="Close logger"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button><div class="grow"><div class="logtitle">' + esc(w.title) + '</div><div class="logmeta"><span id="elapsed">' + AF.fmtTime((Date.now() - w.startedAt) / 1000) + '</span> · ' + pr.d + '/' + pr.t + ' sets</div></div><button class="icon" data-a="discard" aria-label="Discard workout"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></header>';
+    let body = '<header class="loghead"><button class="back" data-a="navBack">‹ Back</button><div class="grow"><div class="logtitle">' + esc(w.title) + '</div><div class="logmeta"><span id="elapsed">' + AF.fmtTime((Date.now() - w.startedAt) / 1000) + '</span> · ' + pr.d + '/' + pr.t + ' sets' + (w.date && w.date !== AF.today() ? ' · ' + esc(AF.fmtMon(w.date)) : '') + '</div></div><button class="icon" data-a="discard" aria-label="Discard workout"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></header>';
     body += '<div class="bar"><i style="width:' + (pr.p * 100) + '%"></i></div>';
     if (w.note) body += '<p class="lognote">' + esc(w.note) + '</p>';
     (w.exercises || []).forEach((e, ei) => { body += exerciseCard(e, ei); });
@@ -521,7 +568,7 @@
   function exerciseCard(e, ei) {
     const mode = exMode(e);
     const lib = AF.resolveEx(exId(e), PE);
-    const last = AF.lastPerf(S.workouts, exId(e));
+    const last = AF.lastPerf(S.workouts, exId(e), S.active && S.active.date);
     const all = (e.sets || []).length && (e.sets || []).every(s => s.done);
     let h = '<article class="ex ' + (all ? 'all' : '') + '" id="ex-' + ei + '"><div class="exhead"><div class="grow"><h3>' + esc(exName(e)) + '</h3><p>' + esc(lib.m || e.muscle || '') + (mode === 'sets' ? ' · ' + (e.planned || e.sets.length) + ' sets · ' + exLo(e) + '–' + exHi(e) : mode === 'min' ? ' · minutes' : '') + '</p></div>';
     if (mode === 'sets') h += '<button class="swap" data-a="openSwap" data-ei="' + ei + '">Swap</button>';
@@ -557,7 +604,8 @@
     if (!html) { closeSheet(true); return; }
     root.classList.add('on');
     document.body.classList.add('sheet-open');
-    root.innerHTML = '<div class="backdrop" data-a="closeSheet"></div><div class="sheet" role="dialog">' + html + '</div>';
+    root.innerHTML = '<div class="backdrop" data-a="navBack"></div><div class="sheet" role="dialog"><button class="back" data-a="navBack">‹ Back</button>' + html + '</div>';
+    if (!navApplying && UI.mode && (!history.state || history.state.mode !== UI.mode)) history.pushState(snapshot(), '');
     const sc = root.querySelector('.sheet');
     if (sc) sc.scrollTop = y;
   }
@@ -580,6 +628,7 @@
     if (UI.mode === 'train') return trainHTML();
     if (UI.mode === 'active') return activeHTML();
     if (UI.mode === 'different') return differentHTML();
+    if (UI.mode === 'dates') return datesHTML();
     if (UI.mode === 'addlog') return swapHTML();
     if (UI.mode === 'day') return dayHTML();
     if (UI.mode === 'move') return moveHTML();
@@ -605,7 +654,8 @@
   function sessionHTML() {
     const w = (S.workouts || []).find(x => x.id === UI.sessionId);
     if (!w) return '';
-    return '<div class="grab"></div><p class="eyebrow">' + esc(AF.fmtLong(w.date)) + '</p><h3>' + esc(w.title || 'Workout') + '</h3>' + sessionBody(w) + '<button class="go" data-a="closeSheet">Close</button>';
+    return '<div class="grab"></div><p class="eyebrow">' + esc(AF.fmtLong(w.date)) + '</p><h3>' + esc(w.title || 'Workout') + '</h3>' + sessionBody(w)
+      + '<button class="go" data-a="editSession">Edit</button><button class="texty danger" data-a="deleteSession">Delete</button>';
   }
   function sessionBody(w) {
     if (!(w.exercises || []).length) return '<p class="lede">Logged.</p>';
@@ -640,6 +690,21 @@
     h += '<label class="field">Custom exercise<input id="customName" value="' + esc(UI.customName || '') + '" placeholder="Name it"></label>';
     h += '<button class="go alt" data-a="addCustom">Add custom</button>';
     return h + '<button class="texty" data-a="sheetBack">Cancel</button>';
+  }
+  function datesHTML() {
+    const t = AF.today();
+    const cursor = UI.dateCursor || viewDate();
+    const d = AF.pkey(cursor);
+    const y = d.getFullYear(), m = d.getMonth(), dim = new Date(y, m + 1, 0).getDate();
+    const start = (new Date(y, m, 1).getDay() + 6) % 7;
+    let cells = '';
+    for (let i = 0; i < start; i++) cells += '<i></i>';
+    for (let day = 1; day <= dim; day++) {
+      const key = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+      const future = key > t;
+      cells += '<button class="cal ' + (key === viewDate() ? 'now' : '') + (future ? ' future' : '') + '" data-a="setDate" data-date="' + key + '"' + (future ? ' disabled' : '') + '>' + day + '</button>';
+    }
+    return '<div class="grab"></div><h3>Log for</h3><div class="row" style="margin:8px 0"><button class="icon" data-a="dateNav" data-n="-1" aria-label="Previous month">‹</button><b>' + ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m] + ' ' + y + '</b><button class="icon" data-a="dateNav" data-n="1" aria-label="Next month">›</button></div><div class="cals">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => '<b>' + x + '</b>').join('') + cells + '</div><p class="fine">Past days and today. Nothing in the future.</p>';
   }
   function differentHTML() {
     const opts = [['PUSH', 'Push'], ['PULL', 'Pull'], ['LEGS', 'Legs'], ['ARMS', 'Arms'], ['EMPTY', 'Empty workout']];
@@ -800,11 +865,30 @@
   }
   function refreshEditSheets() { render(); }
 
+  let navApplying = false;
+  function snapshot() { return { af: 1, tab: UI.tab, logging: !!UI.logging, mode: UI.mode || null, logDate: UI.logDate || null }; }
+  function goBack() {
+    if (history.state && history.state.af) history.back();
+    else {
+      if (UI.logging) { readLogInputs(); saveStore(); }
+      UI.mode = null; UI.logging = false; render();
+    }
+  }
+  function openMode(mode) { UI.mode = mode; paintSheet(); }
   const actions = {
-    tab(el) { UI.tab = el.dataset.tab; UI.logging = false; UI.mode = null; render(); },
+    tab(el) {
+      if (UI.logging) { readLogInputs(); saveStore(); }
+      UI.logging = false;
+      UI.mode = null;
+      if (el.dataset.tab === 'today') UI.logDate = null;
+      UI.tab = el.dataset.tab;
+      if (!navApplying) history.pushState(snapshot(), '');
+      render();
+    },
     start() { startToday(); },
     resume() { if (S.active) openLog(); },
-    minLog() { readLogInputs(); saveStore(); UI.logging = false; render(); toast('Saved. Resume any time.'); },
+    navBack() { goBack(); },
+    minLog() { goBack(); },
     discard() {
       if (!S.active) return;
       if (!confirm('Discard this workout?')) return;
@@ -895,20 +979,24 @@
       undoId = null; saveStore(); render(); toast('Undone');
     },
     different() { UI.mode = 'different'; paintSheet(); },
-    logSheet() { openActive(AF.today(), null); },
-    startEmpty() { startDay(AF.today(), { kind: 'lift', code: 'CUSTOM', title: 'Workout', place: 'crunch', note: 'Add whatever you want.', items: [], optional: [] }); },
+    logSheet() { openActive(viewDate(), null); },
+    startEmpty() { startDay(viewDate(), { kind: 'lift', code: 'CUSTOM', title: 'Workout', place: 'crunch', note: 'Add whatever you want.', items: [], optional: [] }); },
     startCode(el) {
-      UI.mode = null; closeSheet(true);
+      UI.mode = null;
+      if (!navApplying) history.replaceState(snapshot(), '');
+      hideSheet();
       if (el.dataset.code === 'EMPTY') { actions.startEmpty(); return; }
       const d = dayByCode(el.dataset.code);
-      if (d) startDay(AF.today(), d);
+      if (d) startDay(viewDate(), d);
     },
     calDay(el) {
-      const logs = logsOn(el.dataset.date);
-      if (!logs.length) { toast('Nothing logged'); return; }
-      UI.sessionId = logs[0].id;
-      UI.mode = 'session';
-      paintSheet();
+      const k = el.dataset.date;
+      if (!k || k > AF.today()) { toast('No future dates'); return; }
+      UI.logDate = k === AF.today() ? null : k;
+      UI.tab = 'today';
+      UI.mode = null;
+      if (!navApplying) history.pushState(snapshot(), '');
+      render();
     },
     trainAnyway() { UI.mode = 'train'; paintSheet(); },
     trainCode(el) {
@@ -926,7 +1014,65 @@
     editItemBack() { UI.mode = 'item'; paintSheet(); },
     sheetDay() { UI.mode = 'day'; paintSheet(); },
     sheetBack() { UI.mode = null; closeSheet(true); paintLog(); },
-    closeSheet() { UI.mode = null; hideSheet(); render(); },
+    closeSheet() { goBack(); },
+    pickDate() { UI.dateCursor = viewDate(); openMode('dates'); },
+    dateNav(el) {
+      const d = AF.pkey(UI.dateCursor || viewDate());
+      d.setMonth(d.getMonth() + (el.dataset.n === '1' ? 1 : -1));
+      const next = AF.dkey(d);
+      if (el.dataset.n === '1' && next.slice(0, 7) > AF.today().slice(0, 7)) return;
+      UI.dateCursor = next;
+      paintSheet();
+    },
+    setDate(el) {
+      const k = el.dataset.date;
+      if (!k || k > AF.today()) { toast('No future dates'); return; }
+      UI.logDate = k === AF.today() ? null : k;
+      UI.mode = null;
+      if (!navApplying) history.replaceState(snapshot(), '');
+      render();
+    },
+    check3(el) {
+      const k = viewDate();
+      const id = el.dataset.id;
+      if (!S.checks || typeof S.checks !== 'object') S.checks = {};
+      S.checks[k] = S.checks[k] || {};
+      S.checks[k][id] = !checkOn(k, id);
+      saveStore();
+      haptic(10);
+      render();
+    },
+    editSession() {
+      const w = (S.workouts || []).find(x => x.id === UI.sessionId);
+      if (!w) return;
+      UI.logDate = w.date === AF.today() ? null : w.date;
+      if (isActivity(w) && !isLift(w)) {
+        UI.editDate = w.date;
+        UI.editId = w.id;
+        UI.act = w.activity || 'other';
+        UI.actMin = w.summary && w.summary.durMin ? String(w.summary.durMin) : '';
+        UI.actDist = w.dist != null ? String(w.dist) : '';
+        UI.actNote = w.note || '';
+        openMode('active');
+        return;
+      }
+      S.workouts = S.workouts.filter(x => x.id !== w.id);
+      w.endedAt = null;
+      S.active = w;
+      saveStore();
+      UI.mode = null;
+      openLog();
+    },
+    deleteSession() {
+      const w = (S.workouts || []).find(x => x.id === UI.sessionId);
+      if (!w || !confirm('Delete this ' + (w.title || 'entry') + '?')) return;
+      S.workouts = S.workouts.filter(x => x.id !== w.id);
+      saveStore();
+      UI.mode = null;
+      if (!navApplying) history.replaceState(snapshot(), '');
+      render();
+      toast('Deleted');
+    },
     step(el) {
       const it = UI.edit.items[UI.item];
       const key = el.dataset.key;
@@ -1067,6 +1213,33 @@
     badStore = !!loaded.badStore;
     unit = AF.unitOf(S);
     render();
+    if (!history.state || !history.state.af) history.replaceState(snapshot(), '');
+    window.addEventListener('popstate', e => {
+      if (!e.state || !e.state.af) { history.pushState(snapshot(), ''); return; }
+      navApplying = true;
+      if (UI.logging && !e.state.logging) { readLogInputs(); saveStore(); }
+      UI.tab = e.state.tab || 'today';
+      UI.logging = !!e.state.logging;
+      UI.mode = e.state.mode || null;
+      UI.logDate = e.state.logDate || null;
+      render();
+      navApplying = false;
+    });
+    let swipe = null;
+    document.addEventListener('touchstart', e => {
+      const t = e.touches[0];
+      const sheet = e.target.closest('.sheet');
+      swipe = { x: t.clientX, y: t.clientY, edge: t.clientX < 28, sheet: sheet };
+    }, { passive: true });
+    document.addEventListener('touchend', e => {
+      if (!swipe) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+      const back = swipe.edge && dx > 72 && Math.abs(dx) > Math.abs(dy);
+      const down = swipe.sheet && dy > 90 && dy > Math.abs(dx) && swipe.y < swipe.sheet.getBoundingClientRect().top + 110;
+      swipe = null;
+      if (back || down) goBack();
+    }, { passive: true });
     setInterval(tick, 250);
     const nosw = new URLSearchParams(location.search).get('nosw') === '1';
     if ('serviceWorker' in navigator && location.protocol !== 'file:' && !nosw) {

@@ -262,4 +262,15 @@ const benchAlts = AF.alternatives('flat_bench', { code: 'PUSH' }, AF.migratePlan
 assert.strictEqual(AF.chicagoKey(new Date('2026-11-24T04:30:00Z')), '2026-11-23');
 assert.strictEqual(AF.chicagoKey(new Date('2026-11-24T18:00:00Z')), '2026-11-24');
 
+const dated = [
+  { date: '2026-11-20', endedAt: 2, exercises: [{ ex: 'flat_bench', sets: [{ w: 100, r: 8, done: true }] }] },
+  { date: '2026-11-27', endedAt: 3, exercises: [{ ex: 'flat_bench', sets: [{ w: 140, r: 8, done: true }] }] },
+];
+assert.strictEqual(AF.lastPerf(dated, 'flat_bench', '2026-11-24').date, '2026-11-20');
+assert.strictEqual(AF.lastPerf(dated, 'flat_bench', '2026-11-27').sets[0].w, 140);
+const keptHabits = AF.migrateStore({ v: 6, workouts: [{ id: 'keep', date: '2026-11-01', endedAt: 1 }], habitLog: { '2026-11-01': { protein: true, noalc: true } }, settings: { habits: [{ id: 'water', label: 'Water' }] } });
+assert.strictEqual(keptHabits.workouts[0].id, 'keep');
+assert.strictEqual(keptHabits.habitLog['2026-11-01'].noalc, true);
+assert.ok(keptHabits.checks && typeof keptHabits.checks === 'object');
+
 console.log('engine tests passed');
