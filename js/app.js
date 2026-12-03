@@ -76,6 +76,7 @@
     const filled = AF.prefill(it, last, unit, PE);
     return {
       ex: it.id, id: it.id, name: lib.n, muscle: lib.m, mode: it.mode || lib.mode || 'sets',
+      side: it.side || lib.side || '',
       reps: [it.lo, it.hi], lo: it.lo, hi: it.hi, planned: filled.sets.length,
       rest: lib.rest || 90, cue: lib.cue || '', sets: filled.sets, sug: filled.sug || null,
     };
@@ -245,7 +246,8 @@
   function volumeOf(w) {
     let v = 0;
     (w.exercises || []).forEach(e => {
-      if ((e.mode || 'sets') !== 'sets') return;
+      const mode = e.mode || 'sets';
+      if (mode !== 'sets' && mode !== 'side') return;
       (e.sets || []).forEach(s => { if (s.done && s.w && s.r) v += (+s.w) * (+s.r); });
     });
     return Math.round(v);
@@ -378,7 +380,7 @@
     if (badStore) h += '<div class="banner">Saved data could not be read. A copy is still on this phone.</div>';
     if (day.note) h += '<p class="lede" style="margin:0 2px 12px">' + esc(day.note) + '</p>';
     if (other) h += '<button class="banner tap" data-a="resume">' + esc(S.active.title) + ' is still open · Resume</button>';
-    h += checkCard(k);
+    h += planList(day.items);
     const startLabel = activeHere ? 'Resume workout' : (day.kind === 'rest' ? 'Start an empty workout' : 'Start ' + day.title);
     const startAct = activeHere ? 'resume' : (day.kind === 'rest' ? 'startEmpty' : 'start');
     h += '<div class="actions">';
@@ -386,14 +388,7 @@
     h += '<button class="go alt" data-a="different">Do a different day</button>';
     h += '<button class="go alt" data-a="logSheet">Log an activity</button>';
     h += '</div>';
-    if (day.items && day.items.length) {
-      h += '<ul class="planlist card" style="padding:8px 16px">';
-      day.items.forEach(it => {
-        const lib = AF.resolveEx(it.id, PE);
-        h += '<li><span>' + esc(lib.n) + '</span><b>' + esc(AF.prescript(it, unit, PE)) + '</b></li>';
-      });
-      h += '</ul>';
-    }
+    h += checkCard(k);
     if (k === real) h += '<button class="move-today" data-a="moveTomorrow">Move to tomorrow</button>';
     const logs = logsOn(k);
     if (logs.length) {
@@ -453,7 +448,8 @@
       (w.exercises || []).forEach(e => {
         const id = exId(e);
         if (!id || seen[id] || String(id).indexOf('act_') === 0) return;
-        if ((e.mode || 'sets') !== 'sets') return;
+        const mode = e.mode || 'sets';
+        if (mode !== 'sets' && mode !== 'side') return;
         if (!(e.sets || []).some(s => s && s.done && s.w)) return;
         seen[id] = w.date;
       });
@@ -565,13 +561,37 @@
     if (sc2) sc2.scrollTop = y;
     paintRest();
   }
+  function restText(lib) {
+    if (!lib || !lib.rest) return '';
+    if (lib.restNote) return lib.restNote;
+    if (lib.rest % 60 === 0) return (lib.rest / 60) + ' min';
+    return lib.rest + 's';
+  }
+  function planList(items) {
+    if (!items || !items.length) return '';
+    return '<ul class="planlist card" style="padding:4px 16px 8px">' + items.map(it => {
+      const lib = AF.resolveEx(it.id, PE);
+      const cue = lib.cue || '';
+      const rest = restText(lib);
+      return '<li><span class="grow"><span class="nm">' + esc(lib.n) + '</span>' + (cue ? '<small>' + esc(cue) + '</small>' : '') + '</span><span class="rx"><b>' + esc(AF.prescript(it, unit, PE)) + '</b>' + (rest ? '<small>' + esc(rest) + '</small>' : '') + '</span></li>';
+    }).join('') + '</ul>';
+  }
+  function repHead(mode, e, lib) {
+    if (mode === 'hold') return 'Sec';
+    if (mode === 'dist') return (lib.unit || 'yd');
+    if (mode === 'side') return 'Reps';
+    return 'Reps';
+  }
   function exerciseCard(e, ei) {
     const mode = exMode(e);
     const lib = AF.resolveEx(exId(e), PE);
     const last = AF.lastPerf(S.workouts, exId(e), S.active && S.active.date);
     const all = (e.sets || []).length && (e.sets || []).every(s => s.done);
-    let h = '<article class="ex ' + (all ? 'all' : '') + '" id="ex-' + ei + '"><div class="exhead"><div class="grow"><h3>' + esc(exName(e)) + '</h3><p>' + esc(lib.m || e.muscle || '') + (mode === 'sets' ? ' · ' + (e.planned || e.sets.length) + ' sets · ' + exLo(e) + '–' + exHi(e) : mode === 'min' ? ' · minutes' : '') + '</p></div>';
-    if (mode === 'sets') h += '<button class="swap" data-a="openSwap" data-ei="' + ei + '">Swap</button>';
+    const rx = AF.prescript({ id: exId(e), sets: e.planned || (e.sets || []).length, lo: exLo(e), hi: exHi(e), mode: mode, side: e.side || lib.side || '' }, unit, PE);
+    const counted = mode === 'sets' || mode === 'side' || mode === 'hold' || mode === 'dist';
+    const showWeight = (mode === 'sets' || mode === 'side') && !lib.nowt;
+    let h = '<article class="ex ' + (all ? 'all' : '') + '" id="ex-' + ei + '"><div class="exhead"><div class="grow"><h3>' + esc(exName(e)) + '</h3><p>' + esc(lib.m || e.muscle || '') + (counted ? ' · ' + rx : mode === 'min' ? ' · minutes' : '') + '</p></div>';
+    if (counted) h += '<button class="swap" data-a="openSwap" data-ei="' + ei + '">Swap</button>';
     h += '</div>';
     const line = AF.lastLine(last, mode, unit);
     if (line) h += '<p class="last">' + esc(line) + '</p>';
@@ -584,11 +604,14 @@
       const s = e.sets[0] || { r: '', done: false };
       h += '<div class="setgrid one"><input inputmode="numeric" data-f="r" data-ei="' + ei + '" data-si="0" value="' + (s.r == null ? '' : esc(s.r)) + '" aria-label="Minutes"><button class="chk ' + (s.done ? 'on' : '') + '" data-a="toggleSet" data-ei="' + ei + '" data-si="0" aria-label="Complete">' + CHECK + '</button></div>';
     } else {
-      h += '<div class="setgrid head"><span></span><span>' + AF.unitLabel(unit) + '</span><span>Reps</span><span></span></div>';
+      const head = showWeight
+        ? '<span></span><span>' + AF.unitLabel(unit) + '</span><span>' + repHead(mode, e, lib) + '</span><span></span>'
+        : '<span></span><span>' + repHead(mode, e, lib) + '</span><span></span>';
+      h += '<div class="setgrid head' + (showWeight ? '' : ' nowt') + '">' + head + '</div>';
       (e.sets || []).forEach((s, si) => {
-        h += '<div class="setgrid ' + (s.done ? 'done' : '') + '"><span class="sn">' + (si + 1) + '</span>'
-          + '<input inputmode="decimal" data-f="w" data-ei="' + ei + '" data-si="' + si + '" value="' + esc(AF.wOut(s.w, unit)) + '" aria-label="Weight set ' + (si + 1) + '">'
-          + '<input inputmode="numeric" data-f="r" data-ei="' + ei + '" data-si="' + si + '" value="' + (s.r == null ? '' : esc(s.r)) + '" aria-label="Reps set ' + (si + 1) + '">'
+        h += '<div class="setgrid' + (showWeight ? '' : ' nowt') + (s.done ? ' done' : '') + '"><span class="sn">' + (si + 1) + '</span>'
+          + (showWeight ? '<input inputmode="decimal" data-f="w" data-ei="' + ei + '" data-si="' + si + '" value="' + esc(AF.wOut(s.w, unit)) + '" aria-label="Weight set ' + (si + 1) + '">' : '')
+          + '<input inputmode="numeric" data-f="r" data-ei="' + ei + '" data-si="' + si + '" value="' + (s.r == null ? '' : esc(s.r)) + '" aria-label="' + repHead(mode, e, lib) + ' set ' + (si + 1) + '">'
           + '<button class="chk ' + (s.done ? 'on' : '') + '" data-a="toggleSet" data-ei="' + ei + '" data-si="' + si + '" aria-label="Complete set ' + (si + 1) + '">' + CHECK + '</button></div>';
       });
       h += '<div class="settools"><button class="addset" data-a="addSet" data-ei="' + ei + '">Add set</button>' + (e.sets.length > 1 ? '<button class="addset" data-a="rmSet" data-ei="' + ei + '">Remove set</button>' : '') + '</div>';
@@ -760,11 +783,18 @@
     const lib = AF.resolveEx(it.id, PE);
     const step = lib.small || lib.inc === 2.5 ? 2.5 : 5;
     let h = '<div class="grab"></div><button class="texty left" data-a="sheetDay">‹ Day</button><h3>' + esc(lib.n) + '</h3>';
-    if ((it.mode || 'sets') === 'sets') {
+    if ((it.mode || 'sets') === 'sets' || it.mode === 'side') {
       h += stepper('Sets', it.sets, 'sets', 1);
-      h += '<div class="split"><div>' + stepper('Reps from', it.lo, 'lo', 1) + '</div><div>' + stepper('Reps to', it.hi, 'hi', 1) + '</div></div>';
-      h += '<label class="field">Target ' + AF.unitLabel(unit) + '<input inputmode="decimal" data-planw="1" data-i="' + UI.item + '" value="' + esc(AF.wOut(it.w, unit)) + '" placeholder="Optional"></label>';
-      h += '<p class="fine">Stepper jumps ' + step + '. Typing a number is fine too.</p>';
+      if (it.mode === 'side') h += stepper('Reps each side', it.lo, 'lo', 1);
+      else h += '<div class="split"><div>' + stepper('Reps from', it.lo, 'lo', 1) + '</div><div>' + stepper('Reps to', it.hi, 'hi', 1) + '</div></div>';
+      if (!lib.nowt) {
+        h += '<label class="field">Target ' + AF.unitLabel(unit) + '<input inputmode="decimal" data-planw="1" data-i="' + UI.item + '" value="' + esc(AF.wOut(it.w, unit)) + '" placeholder="Optional"></label>';
+        h += '<p class="fine">Stepper jumps ' + step + '. Typing a number is fine too.</p>';
+      }
+    } else if (it.mode === 'hold') {
+      h += stepper('Sets', it.sets, 'sets', 1) + stepper('Seconds each side', it.lo, 'lo', 5);
+    } else if (it.mode === 'dist') {
+      h += stepper('Reps', it.sets, 'sets', 1) + stepper('Yards', it.lo, 'lo', 5);
     } else if (it.mode === 'min') {
       h += stepper('Minutes from', it.lo, 'lo', 5) + stepper('Minutes to', it.hi, 'hi', 5);
     } else h += '<p class="lede">Tap to complete. Nothing to count.</p>';
@@ -818,12 +848,23 @@
     return h;
   }
 
+  function freshItem(id, prev) {
+    const lib = AF.resolveEx(id, PE);
+    const mode = lib.mode || 'sets';
+    const prevMode = prev ? (prev.mode || 'sets') : mode;
+    const same = !!(prev && prevMode === mode);
+    const sets = same ? (prev.planned || (prev.sets && prev.sets.length) || 3) : (mode === 'hold' ? 2 : mode === 'check' || mode === 'min' ? 1 : mode === 'dist' ? 4 : 3);
+    const lo = same ? exLo(prev) : (mode === 'hold' ? 20 : mode === 'dist' ? 10 : mode === 'min' ? 20 : mode === 'side' ? 6 : 8);
+    const hi = same ? exHi(prev) : (mode === 'hold' || mode === 'dist' || mode === 'side' ? lo : mode === 'min' ? 30 : 12);
+    const item = { id: id, sets: sets, lo: lo, hi: hi, mode: mode, w: null };
+    if (lib.side) item.side = lib.side;
+    return item;
+  }
   function applySwap(id) {
     const e = S.active && S.active.exercises[UI.swapEi];
     if (!e) return;
     const from = exId(e);
-    const item = { id: id, sets: e.planned || e.sets.length, lo: exLo(e), hi: exHi(e), mode: 'sets' };
-    const fresh = buildEx(item);
+    const fresh = buildEx(freshItem(id, e));
     fresh.sets.forEach((s, i) => { if (e.sets[i] && e.sets[i].done) fresh.sets[i] = e.sets[i]; });
     S.active.exercises[UI.swapEi] = fresh;
     const always = !!UI.swapAlways;
@@ -839,8 +880,20 @@
       if (code && day.code && day.code !== code) return day;
       let hit = false;
       const items = day.items.map(it => {
-        if (!hit && it.id === fromId) { hit = true; return Object.assign({}, it, { id: toId }); }
-        return it;
+        if (hit || it.id !== fromId) return it;
+        hit = true;
+        const lib = AF.resolveEx(toId, PE);
+        const mode = lib.mode || 'sets';
+        const next = Object.assign({}, it, { id: toId, mode: mode });
+        if (lib.side) next.side = lib.side; else delete next.side;
+        if ((it.mode || 'sets') !== mode) {
+          if (mode === 'hold') { next.sets = 2; next.lo = 20; next.hi = 20; next.w = null; }
+          else if (mode === 'dist') { next.lo = 10; next.hi = 10; next.w = null; }
+          else if (mode === 'side') { next.hi = next.lo; }
+          else if (mode === 'min') { next.sets = 1; next.lo = 20; next.hi = 30; }
+          else if (mode === 'check') { next.sets = 1; }
+        }
+        return next;
       });
       return hit ? Object.assign({}, day, { items: items }) : day;
     }
@@ -852,9 +905,7 @@
   }
   function addExerciseNow(id) {
     if (!S.active) return;
-    const lib = AF.resolveEx(id, PE);
-    const item = { id: id, sets: lib.small ? 2 : 3, lo: lib.small ? 10 : 8, hi: lib.small ? 15 : 12, mode: lib.mode || 'sets' };
-    S.active.exercises.push(buildEx(item));
+    S.active.exercises.push(buildEx(freshItem(id)));
     saveStore();
     UI.mode = null;
     render();
@@ -901,10 +952,10 @@
       const s = e && e.sets[+el.dataset.si];
       if (!s) return;
       s.done = !s.done;
-      if (s.done && exMode(e) === 'sets') {
+      if (s.done && exMode(e) !== 'check') {
         if (s.r == null) s.r = exLo(e);
-        if (unfinished(S.active)) startRest(e.rest || AF.resolveEx(exId(e), PE).rest || 90);
-        else if (S.active) S.active.restEnd = null;
+        if (exMode(e) !== 'min' && unfinished(S.active)) startRest(e.rest || AF.resolveEx(exId(e), PE).rest || 90);
+        else if (S.active && exMode(e) !== 'min') S.active.restEnd = null;
       }
       haptic(s.done ? 18 : 8);
       saveSoon();
@@ -1079,6 +1130,7 @@
       it[key] = Math.max(1, (+it[key] || 1) + (+el.dataset.by));
       if (key === 'sets') it.sets = Math.min(10, it.sets);
       if (it.hi < it.lo) { if (key === 'lo') it.hi = it.lo; else it.lo = it.hi; }
+      if ((it.mode === 'hold' || it.mode === 'side' || it.mode === 'dist') && key === 'lo') it.hi = it.lo;
       commitDay(); paintSheet();
     },
     moveItem(el) {
@@ -1093,9 +1145,10 @@
     addBack() { UI.pickMuscle = null; paintSheet(); },
     addEx(el) {
       const lib = AF.LIB[el.dataset.id];
-      const small = lib.small;
       const mode = lib.mode || 'sets';
-      UI.edit.items.push(AF.normalizeDay({ items: [{ id: el.dataset.id, mode: mode, sets: mode === 'sets' ? (small ? 2 : 3) : 1, lo: mode === 'min' ? 20 : mode === 'check' ? 10 : (small ? 10 : 8), hi: mode === 'min' ? 30 : mode === 'check' ? 10 : (small ? 15 : 12), w: null }] }, PE).items[0]);
+      const seeded = freshItem(el.dataset.id);
+      if (lib.small && mode === 'sets') { seeded.sets = 2; seeded.lo = 10; seeded.hi = 15; }
+      UI.edit.items.push(AF.normalizeDay({ items: [seeded] }, PE).items[0]);
       commitDay();
       UI.mode = 'day'; paintSheet(); render();
     },

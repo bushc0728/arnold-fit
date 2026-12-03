@@ -98,11 +98,44 @@ assert.strictEqual(week[0].items[0].id, 'flat_bench');
 assert.deepStrictEqual([week[0].items[0].sets, week[0].items[0].lo, week[0].items[0].hi], [3, 5, 8]);
 assert.deepStrictEqual(week.map(d => d.code), ['PUSH', 'PULL', 'REST', 'LEGS', 'ARMS', 'OFF', 'ACT']);
 assert.deepStrictEqual(week.map(d => d.title), ['Push', 'Pull', 'Rest', 'Legs', 'Arms', 'Rest', 'Active']);
-const legIds = week[3].items.map(it => it.id).join(' ');
-assert.ok(!/squat|lunge|deadlift/.test(legIds), 'no squats, deadlifts, or lunges');
-assert.ok(legIds.includes('db_rdl') && legIds.includes('leg_press') && legIds.includes('ham_curl') && legIds.includes('abs'));
-assert.strictEqual(week[3].items[2].sets, 3);
-assert.deepStrictEqual([week[3].items[2].lo, week[3].items[2].hi], [10, 12]);
+const legIds = week[3].items.map(it => it.id);
+assert.deepStrictEqual(legIds, ['lateral_bound', 'trap_bar_dl', 'bulgarian_split', 'copenhagen']);
+assert.ok(legIds.indexOf('trap_bar_jump') < 0 && legIds.indexOf('sprint') < 0, 'jumps and sprints stay out of the template');
+assert.ok(AF.LIB.trap_bar_jump && AF.LIB.sprint && AF.LIB.box_jump && AF.LIB.broad_jump, 'power moves stay in the library');
+assert.strictEqual(week[3].items[0].mode, 'side');
+assert.deepStrictEqual([week[3].items[0].sets, week[3].items[0].lo, week[3].items[0].side], [3, 4, '/side']);
+assert.strictEqual(AF.LIB.lateral_bound.rest, 90);
+assert.ok(/stick each landing/i.test(AF.LIB.lateral_bound.cue));
+assert.deepStrictEqual([week[3].items[1].sets, week[3].items[1].lo, week[3].items[1].hi], [4, 5, 5]);
+assert.ok(AF.LIB.trap_bar_dl.rest >= 120 && AF.LIB.trap_bar_dl.rest <= 180);
+assert.ok(AF.LIB.trap_bar_dl.alts.indexOf('leg_press') >= 0);
+assert.strictEqual(week[3].items[2].mode, 'side');
+assert.deepStrictEqual([week[3].items[2].sets, week[3].items[2].lo, week[3].items[2].side], [3, 6, '/leg']);
+assert.strictEqual(AF.LIB.bulgarian_split.rest, 90);
+assert.ok(AF.LIB.bulgarian_split.alts.indexOf('step_up') >= 0);
+assert.strictEqual(week[3].items[3].mode, 'hold');
+assert.deepStrictEqual([week[3].items[3].sets, week[3].items[3].lo], [2, 20]);
+assert.ok(AF.LIB.copenhagen.alts.indexOf('lateral_step_up') >= 0);
+assert.strictEqual(AF.prescript(week[3].items[0], 'lb', {}), '3×4/side');
+assert.strictEqual(AF.prescript(week[3].items[1], 'lb', {}), '4×5');
+assert.strictEqual(AF.prescript(week[3].items[2], 'lb', {}), '3×6/leg');
+assert.strictEqual(AF.prescript(week[3].items[3], 'lb', {}), '2×20s/side');
+assert.ok(!AF.KNEE_BAN.trap_bar_dl && !AF.KNEE_BAN.bulgarian_split && !AF.KNEE_BAN.step_up);
+const legDay = week[3];
+assert.ok(AF.alternatives('trap_bar_dl', legDay, {}).indexOf('leg_press') >= 0);
+assert.ok(AF.alternatives('bulgarian_split', legDay, {}).indexOf('step_up') >= 0);
+assert.ok(AF.alternatives('copenhagen', legDay, {}).indexOf('lateral_step_up') >= 0);
+const boundFill = AF.prefill(week[3].items[0], null, 'lb', {});
+assert.strictEqual(boundFill.sets.length, 3);
+assert.strictEqual(boundFill.sets[0].w, null);
+assert.strictEqual(boundFill.sets[0].r, 4);
+const splitFill = AF.prefill(week[3].items[2], { date: '2026-11-01', end: 1, sets: [{ w: 40, r: 6, done: true }, { w: 40, r: 6, done: true }, { w: 40, r: 6, done: true }] }, 'lb', {});
+assert.strictEqual(splitFill.sets.length, 3);
+assert.strictEqual(splitFill.sets[0].w, 40);
+const holdFill = AF.prefill(week[3].items[3], null, 'lb', {});
+assert.strictEqual(holdFill.sets.length, 2);
+assert.strictEqual(holdFill.sets[0].r, 20);
+assert.strictEqual(holdFill.sets[0].w, null);
 assert.strictEqual(week[1].items[0].id, 'lat_pulldown');
 assert.ok(AF.LIB.lat_pulldown.alts.indexOf('assisted_pullup') >= 0);
 assert.strictEqual(week[4].items[0].id, 'ez_curl');
@@ -272,5 +305,33 @@ const keptHabits = AF.migrateStore({ v: 6, workouts: [{ id: 'keep', date: '2026-
 assert.strictEqual(keptHabits.workouts[0].id, 'keep');
 assert.strictEqual(keptHabits.habitLog['2026-11-01'].noalc, true);
 assert.ok(keptHabits.checks && typeof keptHabits.checks === 'object');
+
+const oldLegsStore = JSON.stringify({
+  v: 6,
+  workouts: [{ id: 'hist', date: '2026-11-05', endedAt: 9, exercises: [{ ex: 'leg_press', sets: [{ w: 200, r: 10, done: true }] }] }],
+  settings: { name: 'Christopher' },
+  habitLog: { '2026-11-05': { protein: true } },
+});
+const oldLegsPlan = AF.migratePlan({});
+oldLegsPlan.fit.template[3] = {
+  kind: 'lift', code: 'LEGS', title: 'Legs', place: 'crunch', note: 'custom', optional: [],
+  items: [{ id: 'hip_thrust', sets: 4, lo: 8, hi: 8, mode: 'sets', w: null }],
+};
+oldLegsPlan.fit.weeks['2026-11-30'] = { '3': { kind: 'lift', code: 'LEGS', title: 'Legs', place: 'crunch', note: '', optional: [], items: [{ id: 'leg_press', sets: 3, lo: 10, hi: 10, mode: 'sets', w: null }] } };
+oldLegsPlan.fit.template[0].items[0].lo = 4;
+const legsMem = mem2();
+legsMem.setItem(AF.STORE_KEY, oldLegsStore);
+legsMem.setItem(AF.PLAN_KEY, JSON.stringify(oldLegsPlan));
+const legsOut = AF.load(legsMem);
+assert.deepStrictEqual(legsOut.PE.fit.template[3].items.map(it => it.id), ['lateral_bound', 'trap_bar_dl', 'bulgarian_split', 'copenhagen']);
+assert.strictEqual(legsOut.PE.fit.weeks['2026-11-30']['3'].items[1].id, 'trap_bar_dl');
+assert.strictEqual(legsOut.PE.fit.template[0].items[0].lo, 4, 'other days stay customized');
+assert.strictEqual(legsOut.S.workouts[0].id, 'hist');
+assert.strictEqual(legsMem.getItem(AF.STORE_KEY), oldLegsStore, 'logged history is not rewritten');
+const legsBackup = JSON.parse(legsMem.getItem(AF.PLAN_KEY + '.backup-v3.4'));
+assert.strictEqual(legsBackup.fit.template[3].items[0].id, 'hip_thrust');
+const legsBackupRaw = legsMem.getItem(AF.PLAN_KEY + '.backup-v3.4');
+AF.load(legsMem);
+assert.strictEqual(legsMem.getItem(AF.PLAN_KEY + '.backup-v3.4'), legsBackupRaw, 'legs backup is written once');
 
 console.log('engine tests passed');
