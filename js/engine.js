@@ -63,7 +63,8 @@
     step_up: { n: 'Step-Up', m: 'Quads', eq: 'Dumbbells', mode: 'side', side: '/leg', rest: 90, inc: 5, cue: 'Drive through the top foot.', alts: ['bulgarian_split'] },
     single_leg_rdl: { n: 'Single-Leg RDL', m: 'Hamstrings', eq: 'Dumbbells', mode: 'side', side: '/leg', rest: 90, inc: 5, cue: 'Hips square. Soft standing knee.', alts: ['db_rdl'] },
     lateral_bound: { n: 'Lateral Bound', m: 'Power', eq: 'Bodyweight', mode: 'side', side: '/side', nowt: 1, rest: 90, bw: 1, cue: 'Stick each landing. Max distance.', alts: ['box_jump', 'broad_jump', 'trap_bar_jump'] },
-    trap_bar_jump: { n: 'Trap Bar Jump', m: 'Power', eq: 'Trap bar', rest: 90, inc: 5, cue: 'Light bar. Max height. Stick the landing.', alts: ['box_jump', 'lateral_bound'] },
+    trap_bar_jump: { n: 'Trap Bar Jump', m: 'Power', eq: 'Trap bar', rest: 90, inc: 5, cue: 'Light. Max intent.', alts: ['box_jump', 'lateral_bound'] },
+    cossack_squat: { n: 'Cossack Squat', m: 'Legs/Adductors', eq: 'Dumbbells', mode: 'side', side: '/side', rest: 60, inc: 2.5, small: 1, cue: 'Light dumbbells.', alts: [] },
     box_jump: { n: 'Box Jump', m: 'Power', eq: 'Box', mode: 'sets', nowt: 1, rest: 90, bw: 1, cue: 'Soft landing. Step down.', alts: ['broad_jump', 'trap_bar_jump', 'lateral_bound'] },
     broad_jump: { n: 'Broad Jump', m: 'Power', eq: 'Bodyweight', mode: 'sets', nowt: 1, rest: 90, bw: 1, cue: 'Max distance. Stick the landing.', alts: ['box_jump', 'lateral_bound'] },
     sprint: { n: 'Sprint', m: 'Power', eq: 'Turf', mode: 'dist', unit: 'yd', nowt: 1, rest: 90, cue: 'Full speed. Walk back.', alts: ['lateral_shuffle'] },
@@ -80,6 +81,10 @@
     incline_walk: { n: 'Incline Walk or Bike', m: 'Cardio', eq: 'Cardio', mode: 'min', rest: 0, cue: 'Easy pace. You should be able to talk.', alts: ['bike'] },
     bike: { n: 'Bike', m: 'Cardio', eq: 'Cardio', mode: 'min', rest: 0, alts: ['incline_walk'] },
     mobility: { n: 'Mobility', m: 'Mobility', eq: 'Bodyweight', mode: 'check', rest: 0, cue: 'Hips, ankles, and upper back.', alts: [] },
+    couch_stretch: { n: 'Couch Stretch', m: 'Mobility', eq: 'Bodyweight', mode: 'check', nowt: 1, dose: '45s/side', rest: 0, cue: '45 seconds each side.', alts: [] },
+    hip_9090: { n: '90/90 Hip Switch', m: 'Mobility', eq: 'Bodyweight', mode: 'check', nowt: 1, dose: '8 total', rest: 0, cue: 'Eight switches.', alts: [] },
+    deep_squat_hold: { n: 'Deep Squat Hold', m: 'Mobility', eq: 'Bodyweight', mode: 'check', nowt: 1, dose: '1 min', rest: 0, cue: 'Sit in the bottom.', alts: [] },
+    frog_stretch: { n: 'Frog Stretch', m: 'Mobility', eq: 'Bodyweight', mode: 'check', nowt: 1, dose: '1 min', rest: 0, cue: 'Easy knees. Breathe.', alts: [] },
   };
 
   /* Names for lifts already logged in older versions of the app. */
@@ -138,6 +143,13 @@
     const lib = LIB[id] || {};
     const out = { id: id, sets: sets, lo: lo, hi: hi, w: null, mode: mode || lib.mode || 'sets' };
     if (lib.side) out.side = lib.side;
+    if (lib.dose) out.dose = lib.dose;
+    return out;
+  }
+  function tick(id, section, sectionNote) {
+    const out = ex(id, 1, 1, 1, 'check');
+    if (section) out.section = section;
+    if (sectionNote) out.sectionNote = sectionNote;
     return out;
   }
   function keepsSets(mode) { return mode === 'sets' || mode === 'side' || mode === 'hold' || mode === 'dist'; }
@@ -153,10 +165,15 @@
       ] },
       { kind: 'rest', code: 'REST', title: 'Rest', place: null, note: 'Off. Walk if you feel like it.', items: [], optional: [] },
       { kind: 'lift', code: 'LEGS', title: 'Legs', place: 'crunch', note: '', optional: [], items: [
-        ex('lateral_bound', 3, 4, 4),
+        ex('trap_bar_jump', 3, 3, 3),
         ex('trap_bar_dl', 4, 5, 5),
         ex('bulgarian_split', 3, 6, 6),
+        ex('cossack_squat', 2, 6, 6),
         ex('copenhagen', 2, 20, 20),
+        tick('couch_stretch', 'Mobility finisher', '5–8 min'),
+        tick('hip_9090'),
+        tick('deep_squat_hold'),
+        tick('frog_stretch'),
       ] },
       { kind: 'lift', code: 'ARMS', title: 'Arms', place: 'crunch', note: 'Biceps, triceps, and a little side delt.', optional: [], items: [
         ex('ez_curl', 3, 8, 12), ex('close_grip_bench', 3, 6, 10), ex('incline_curl', 2, 10, 12),
@@ -256,7 +273,7 @@
   }
   function legsSignature(day) {
     if (!day) return '';
-    return (day.items || []).map(it => [it.id, it.sets, it.lo, it.hi, it.mode || 'sets', it.side || ''].join(':')).join('|');
+    return (day.items || []).map(it => [it.id, it.sets, it.lo, it.hi, it.mode || 'sets', it.side || '', it.dose || '', it.section || ''].join(':')).join('|');
   }
   function legsSigOf(p) {
     if (!p || !p.fit) return '';
@@ -325,6 +342,7 @@
         if (!hadFit && praw && !storage.getItem(PLAN_KEY + '.backup-pre-fit')) storage.setItem(PLAN_KEY + '.backup-pre-fit', praw);
         if (replaced && praw && !storage.getItem(PLAN_KEY + '.backup-pre-ppl')) storage.setItem(PLAN_KEY + '.backup-pre-ppl', praw);
         if (legsChanged && praw && !storage.getItem(PLAN_KEY + '.backup-v3.4')) storage.setItem(PLAN_KEY + '.backup-v3.4', praw);
+        if (legsChanged && praw && !storage.getItem(PLAN_KEY + '.backup-v3.5')) storage.setItem(PLAN_KEY + '.backup-v3.5', praw);
         storage.setItem(PLAN_KEY, JSON.stringify(PE));
       } catch (e) {}
     }
@@ -343,6 +361,9 @@
       lo: lo, hi: hi, w: it.w == null || it.w === '' ? null : +it.w,
     };
     if (it.side || lib.side) out.side = it.side || lib.side;
+    if (it.dose || lib.dose) out.dose = it.dose || lib.dose;
+    if (it.section) out.section = it.section;
+    if (it.sectionNote) out.sectionNote = it.sectionNote;
     if (it.wAt) out.wAt = it.wAt;
     return out;
   }
@@ -407,7 +428,7 @@
     return list;
   }
   function libraryGroups(day) {
-    const order = ['Chest', 'Back', 'Shoulders', 'Rear delts', 'Biceps', 'Triceps', 'Forearms', 'Quads', 'Hamstrings', 'Glutes', 'Adductors', 'Calves', 'Abs', 'Power', 'Cardio', 'Mobility'];
+    const order = ['Chest', 'Back', 'Shoulders', 'Rear delts', 'Biceps', 'Triceps', 'Forearms', 'Quads', 'Hamstrings', 'Glutes', 'Adductors', 'Legs/Adductors', 'Calves', 'Abs', 'Power', 'Cardio', 'Mobility'];
     const lower = day && (day.code === 'LEGS' || day.code === 'LA' || day.code === 'LB');
     return order.map(m => ({
       m: m,
@@ -564,7 +585,7 @@
   function prescript(item, unit, PE) {
     const lib = resolveEx(item.id, PE);
     const mode = item.mode || lib.mode || 'sets';
-    if (mode === 'check') return 'Tap when done';
+    if (mode === 'check') return item.dose || lib.dose || 'Tap when done';
     if (mode === 'min') return item.lo + '–' + item.hi + ' min';
     const side = item.side || lib.side || '';
     if (mode === 'hold') {

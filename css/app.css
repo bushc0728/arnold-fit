@@ -73,6 +73,9 @@ h3 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
 .planlist .grow small { color: var(--t3); font-size: 13px; font-weight: 650; line-height: 1.3; }
 .planlist .rx { display: flex; flex-direction: column; align-items: flex-end; flex: none; gap: 2px; }
 .planlist .rx small { color: var(--t2); font-size: 12px; font-weight: 700; }
+.planlist li.section { align-items: baseline; padding: 14px 0 2px; border-top: none; }
+.planlist li.section span { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--t2); }
+.planlist li.section small { margin-left: auto; color: var(--t2); font-size: 12px; font-weight: 700; }
 .recover-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 2px 12px; color: var(--t2); font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .recover-line .chip { text-transform: none; letter-spacing: 0; font-size: 14px; }
 .planlist b { color: var(--t2); font-weight: 650; font-size: 13px; white-space: nowrap; }

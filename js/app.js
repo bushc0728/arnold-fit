@@ -76,7 +76,7 @@
     const filled = AF.prefill(it, last, unit, PE);
     return {
       ex: it.id, id: it.id, name: lib.n, muscle: lib.m, mode: it.mode || lib.mode || 'sets',
-      side: it.side || lib.side || '',
+      side: it.side || lib.side || '', dose: it.dose || lib.dose || '',
       reps: [it.lo, it.hi], lo: it.lo, hi: it.hi, planned: filled.sets.length,
       rest: lib.rest || 90, cue: lib.cue || '', sets: filled.sets, sug: filled.sug || null,
     };
@@ -569,12 +569,18 @@
   }
   function planList(items) {
     if (!items || !items.length) return '';
-    return '<ul class="planlist card" style="padding:4px 16px 8px">' + items.map(it => {
+    let prev = '';
+    const rows = [];
+    items.forEach(it => {
       const lib = AF.resolveEx(it.id, PE);
+      const section = it.section || '';
+      if (section && section !== prev) rows.push('<li class="section"><span>' + esc(section) + '</span>' + (it.sectionNote ? '<small>' + esc(it.sectionNote) + '</small>' : '') + '</li>');
+      prev = section;
       const cue = lib.cue || '';
       const rest = restText(lib);
-      return '<li><span class="grow"><span class="nm">' + esc(lib.n) + '</span>' + (cue ? '<small>' + esc(cue) + '</small>' : '') + '</span><span class="rx"><b>' + esc(AF.prescript(it, unit, PE)) + '</b>' + (rest ? '<small>' + esc(rest) + '</small>' : '') + '</span></li>';
-    }).join('') + '</ul>';
+      rows.push('<li><span class="grow"><span class="nm">' + esc(lib.n) + '</span>' + (cue ? '<small>' + esc(cue) + '</small>' : '') + '</span><span class="rx"><b>' + esc(AF.prescript(it, unit, PE)) + '</b>' + (rest ? '<small>' + esc(rest) + '</small>' : '') + '</span></li>');
+    });
+    return '<ul class="planlist card" style="padding:4px 16px 8px">' + rows.join('') + '</ul>';
   }
   function repHead(mode, e, lib) {
     if (mode === 'hold') return 'Sec';
@@ -587,10 +593,11 @@
     const lib = AF.resolveEx(exId(e), PE);
     const last = AF.lastPerf(S.workouts, exId(e), S.active && S.active.date);
     const all = (e.sets || []).length && (e.sets || []).every(s => s.done);
-    const rx = AF.prescript({ id: exId(e), sets: e.planned || (e.sets || []).length, lo: exLo(e), hi: exHi(e), mode: mode, side: e.side || lib.side || '' }, unit, PE);
+    const rx = AF.prescript({ id: exId(e), sets: e.planned || (e.sets || []).length, lo: exLo(e), hi: exHi(e), mode: mode, side: e.side || lib.side || '', dose: e.dose || lib.dose || '' }, unit, PE);
     const counted = mode === 'sets' || mode === 'side' || mode === 'hold' || mode === 'dist';
     const showWeight = (mode === 'sets' || mode === 'side') && !lib.nowt;
-    let h = '<article class="ex ' + (all ? 'all' : '') + '" id="ex-' + ei + '"><div class="exhead"><div class="grow"><h3>' + esc(exName(e)) + '</h3><p>' + esc(lib.m || e.muscle || '') + (counted ? ' · ' + rx : mode === 'min' ? ' · minutes' : '') + '</p></div>';
+    const doseLine = mode === 'check' && rx && rx !== 'Tap when done' ? ' · ' + rx : '';
+    let h = '<article class="ex ' + (all ? 'all' : '') + '" id="ex-' + ei + '"><div class="exhead"><div class="grow"><h3>' + esc(exName(e)) + '</h3><p>' + esc(lib.m || e.muscle || '') + (counted ? ' · ' + rx : doseLine || (mode === 'min' ? ' · minutes' : '')) + '</p></div>';
     if (counted) h += '<button class="swap" data-a="openSwap" data-ei="' + ei + '">Swap</button>';
     h += '</div>';
     const line = AF.lastLine(last, mode, unit);
@@ -765,8 +772,11 @@
     let h = '<div class="grab"></div><p class="eyebrow">' + esc(AF.fmtLong(k)) + '</p><h3>' + esc(day.title) + '</h3>';
     if (day.kind === 'rest' || day.kind === 'hockey' || day.kind === 'active') h += '<p class="lede">' + esc(day.note || '') + '</p>';
     h += '<div class="stack">';
+    let prevSection = '';
     day.items.forEach((it, i) => {
       const lib = AF.resolveEx(it.id, PE);
+      if (it.section && it.section !== prevSection) h += '<p class="fine">' + esc(it.section) + (it.sectionNote ? ' · ' + esc(it.sectionNote) : '') + '</p>';
+      prevSection = it.section || '';
       h += '<div class="editrow"><button class="grow" data-a="editItem" data-i="' + i + '"><b>' + esc(lib.n) + '</b><small>' + esc(AF.prescript(it, unit, PE)) + '</small></button><span class="nudges"><button data-a="moveItem" data-i="' + i + '" data-dir="-1" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button data-a="moveItem" data-i="' + i + '" data-dir="1" aria-label="Move down"' + (i < day.items.length - 1 ? '' : ' disabled') + '>↓</button></span></div>';
     });
     h += '</div>';
