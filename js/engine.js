@@ -379,7 +379,59 @@
       optional: (Array.isArray(src.optional) ? src.optional : []).filter(it => it && it.id).map(it => normalizeItem(it, PE)),
     };
   }
+  const OHIO = {
+    '2026-12-23': { kind: 'active', title: 'Travel / Active', note: '10k steps + Bible (basement treadmill if short)', walk: true },
+    '2026-12-24': { kind: 'active', title: 'Treadmill Walk', note: '30 min basement walk · 10k steps · Bible', walk: true, walkMin: 30 },
+    '2026-12-25': { kind: 'active', title: 'Christmas Walk', note: '30 min treadmill walk after dinner · 10k steps · Bible', walk: true, walkMin: 30 },
+    '2026-12-26': { code: 'PUSH', gym: 'Gym 1 of 3' },
+    '2026-12-27': { code: 'PULL', gym: 'Gym 2 of 3', note: 'Add 2 extra sets of DB Curls. Arms day is skipped this week.', extraCurls: 2 },
+    '2026-12-28': { code: 'LEGS', gym: 'Gym 3 of 3' },
+    '2026-12-29': { kind: 'active', title: 'Travel Home / Active', note: '10k steps + Bible · stretch if stiff', walk: true },
+  };
+  function ohioMeta(k) { return OHIO[k] || null; }
+  function bibleReading(k) {
+    const fixed = {
+      '2026-12-23': 'Luke 1:26–56',
+      '2026-12-24': 'Isaiah 9:1–7 & Matt 1:18–25',
+      '2026-12-25': 'Luke 2:1–20',
+      '2026-12-26': 'Proverbs 3:1–12',
+      '2026-12-27': 'Philippians 3:12–16',
+      '2026-12-28': 'Joshua 1:1–9',
+      '2026-12-29': 'Psalm 90:12–17 & Prov 16:1–9',
+      '2026-12-30': 'Psalm 1',
+      '2026-12-31': 'Psalm 121',
+    };
+    if (fixed[k]) return fixed[k];
+    if (k >= '2027-01-01') {
+      const day = +String(k).slice(8, 10);
+      if (day >= 1 && day <= 31) return 'Proverbs ' + day;
+    }
+    return '';
+  }
+  function ohioBanner(k) { return k >= '2026-12-22' && k <= '2026-12-29'; }
+  function templateByCode(PE, code) {
+    const t = ((PE && PE.fit && PE.fit.template) || []).find(d => d && d.code === code);
+    return t ? normalizeDay(clone(t), PE) : null;
+  }
+  function ohioDay(PE, k) {
+    const meta = ohioMeta(k);
+    if (!meta) return null;
+    if (meta.kind === 'active') {
+      return normalizeDay({ kind: 'active', code: 'ACT', title: meta.title, place: 'off', note: meta.note, items: [], optional: [] }, PE);
+    }
+    const day = templateByCode(PE, meta.code) || normalizeDay(clone(PE.fit.template[dowMon(k)]), PE);
+    const bits = [meta.gym, meta.note].filter(Boolean);
+    day.note = bits.join('. ') + (day.note ? '. ' + day.note : '');
+    if (meta.extraCurls) {
+      day.items.forEach(it => {
+        if (it.id === 'db_curl') it.sets = Math.min(10, (it.sets || 2) + meta.extraCurls);
+      });
+    }
+    return day;
+  }
   function dayFor(PE, k) {
+    const trip = ohioDay(PE, k);
+    if (trip) return trip;
     const i = dowMon(k), ws = weekStart(k);
     const bucket = PE.fit.weeks[ws];
     const ov = bucket && (bucket[i] || bucket[String(i)]);
@@ -641,7 +693,7 @@
     dkey: dkey, pkey: pkey, addDays: addDays, dowMon: dowMon, weekStart: weekStart, today: today, setToday: setToday, isPreview: isPreview, chicagoKey: chicagoKey, chicagoHour: chicagoHour,
     fmtMon: fmtMon, fmtLong: fmtLong, fmtRange: fmtRange, fmtTime: fmtTime, diffDays: diffDays, clone: clone, uid: uid,
     defaultWeek: defaultWeek, resolveEx: resolveEx, migrateStore: migrateStore, migratePlan: migratePlan, load: load,
-    normalizeDay: normalizeDay, dayFor: dayFor, setDay: setDay, setTemplateDay: setTemplateDay, swapDays: swapDays,
+    normalizeDay: normalizeDay, dayFor: dayFor, ohioMeta: ohioMeta, ohioBanner: ohioBanner, bibleReading: bibleReading, setDay: setDay, setTemplateDay: setTemplateDay, swapDays: swapDays,
     alternatives: alternatives, libraryGroups: libraryGroups, lastPerf: lastPerf, suggest: suggest, prefill: prefill,
     topSeries: topSeries, chartValue: chartValue, countsAsCrunch: countsAsCrunch, crunchSet: crunchSet, recoveryMap: recoveryMap,
     wOut: wOut, wIn: wIn, unitOf: unitOf, unitLabel: unitLabel, prescript: prescript, lastLine: lastLine, loggedLine: loggedLine,

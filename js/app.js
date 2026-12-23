@@ -120,11 +120,11 @@
     startDay(k, AF.dayFor(PE, k));
   }
   const ACTS = { hockey: 'Hockey', mtb: 'Mountain bike', walk: 'Walk', run: 'Run', other: 'Other' };
-  function openActive(k, preset) {
+  function openActive(k, preset, mins) {
     UI.editDate = k || viewDate();
     UI.editId = null;
     UI.act = preset || null;
-    UI.actMin = '';
+    UI.actMin = mins ? String(mins) : '';
     UI.actDist = '';
     UI.actNote = '';
     openMode('active');
@@ -362,11 +362,27 @@
     S.checks[k] = S.checks[k] || {};
     S.checks[k].workout = true;
   }
+  function checkLabel(k, x) {
+    if (x.id !== 'bible') return esc(x.label);
+    const reading = AF.bibleReading(k);
+    return 'Bible' + (reading ? '<small>' + esc(reading) + '</small>' : '');
+  }
   function checkCard(k) {
     const n = checkCount(k);
     return '<section class="card" id="check3"><div class="row"><h3>Checklist</h3><b>' + n + '/3</b></div><div class="habitlist">'
-      + CHECK3.map(x => '<button class="habit ' + (checkOn(k, x.id) ? 'on' : '') + '" data-a="check3" data-id="' + x.id + '" aria-pressed="' + (checkOn(k, x.id) ? 'true' : 'false') + '"><span class="chk ' + (checkOn(k, x.id) ? 'on' : '') + '">' + CHECK + '</span><span class="grow">' + x.label + '</span></button>').join('')
+      + CHECK3.map(x => '<button class="habit ' + (checkOn(k, x.id) ? 'on' : '') + '" data-a="check3" data-id="' + x.id + '" data-date="' + k + '" aria-pressed="' + (checkOn(k, x.id) ? 'true' : 'false') + '"><span class="chk ' + (checkOn(k, x.id) ? 'on' : '') + '">' + CHECK + '</span><span class="grow">' + checkLabel(k, x) + '</span></button>').join('')
       + '</div></section>';
+  }
+  function ohioChecks(k) {
+    return '<div class="ticks">' + CHECK3.map(x => '<button class="tickbox ' + (checkOn(k, x.id) ? 'on' : '') + '" data-a="check3" data-id="' + x.id + '" data-date="' + k + '" aria-pressed="' + (checkOn(k, x.id) ? 'true' : 'false') + '"><span class="chk ' + (checkOn(k, x.id) ? 'on' : '') + '">' + CHECK + '</span>' + esc(x.id === 'steps' ? '10k steps' : x.label) + '</button>').join('') + '</div>';
+  }
+  function ohioDayCard(k) {
+    const day = AF.dayFor(PE, k);
+    const reading = AF.bibleReading(k);
+    const work = day.kind === 'active' ? (day.note || day.title) : (day.items[0] ? AF.resolveEx(day.items[0].id, PE).n + (day.items.length > 1 ? ' · ' + (day.items.length - 1) + ' more' : '') : day.title);
+    return '<article class="card oday"><button class="odayhead" data-a="openDay" data-date="' + k + '"><span class="datebox"><b>' + AF.DOW[AF.dowMon(k)] + '</b><span>' + AF.pkey(k).getDate() + '</span></span><span class="grow"><b>' + esc(day.title) + '</b><small>' + esc(work) + '</small></span><span class="chev">›</span></button>'
+      + (reading ? '<p class="read">' + esc(reading) + '</p>' : '')
+      + ohioChecks(k) + '</article>';
   }
   function viewToday() {
     const real = AF.today();
@@ -378,17 +394,21 @@
     let h = '<header class="top"><div><p class="kicker">' + esc(AF.fmtLong(k)) + '</p><h1>' + esc(day.title) + '</h1></div><button class="datechip" data-a="pickDate">' + esc(chip) + '</button></header>';
     if (k !== real) h += '<p class="lede" style="margin:-6px 2px 12px">Logging a past day. No future dates.</p>';
     if (badStore) h += '<div class="banner">Saved data could not be read. A copy is still on this phone.</div>';
+    if (AF.ohioBanner(k)) h += ohioGoals(k);
+    else h += '<p class="gympill">' + gymLifts(k) + ' / 4 gym lifts</p>';
     if (day.note) h += '<p class="lede" style="margin:0 2px 12px">' + esc(day.note) + '</p>';
     if (other) h += '<button class="banner tap" data-a="resume">' + esc(S.active.title) + ' is still open · Resume</button>';
     h += planList(day.items);
-    const startLabel = activeHere ? 'Resume workout' : (day.kind === 'rest' ? 'Start an empty workout' : 'Start ' + day.title);
-    const startAct = activeHere ? 'resume' : (day.kind === 'rest' ? 'startEmpty' : 'start');
+    h += checkCard(k);
+    const ohio = AF.ohioMeta(k);
+    const walkDay = !!(ohio && ohio.walk);
+    const startLabel = activeHere ? 'Resume workout' : walkDay ? 'Log Walk' : (day.kind === 'rest' ? 'Start an empty workout' : day.kind === 'active' ? 'Log an activity' : 'Start ' + day.title);
+    const startAct = activeHere ? 'resume' : walkDay ? 'logWalk' : (day.kind === 'rest' ? 'startEmpty' : 'start');
     h += '<div class="actions">';
     h += '<button class="go" data-a="' + startAct + '">' + esc(startLabel) + '</button>';
     h += '<button class="go alt" data-a="different">Do a different day</button>';
     h += '<button class="go alt" data-a="logSheet">Log an activity</button>';
     h += '</div>';
-    h += checkCard(k);
     if (k === real) h += '<button class="move-today" data-a="moveTomorrow">Move to tomorrow</button>';
     const logs = logsOn(k);
     if (logs.length) {
@@ -416,9 +436,44 @@
     return '<div class="recover-line"><span>Recovery</span>' + rows.map(r => '<span class="chip ago' + Math.min(r.ago, 4) + '">' + esc(r.m) + '<small>' + (r.ago === 0 ? 'today' : r.ago + 'd') + '</small></span>').join('') + '</div>';
   }
 
+  function ohioLifts() {
+    return (S.workouts || []).filter(w => w && w.endedAt && w.date >= '2026-12-23' && w.date <= '2026-12-29' && isLift(w)).length;
+  }
+  function gymLifts(k) { return AF.crunchSet(S, AF.weekStart(k)).size; }
+  function ohioGoals(k) {
+    const open = UI.ohioOpen !== false;
+    const n = ohioLifts();
+    let h = '<section class="card ohio"><button class="ohiohead" data-a="toggleOhio" aria-expanded="' + (open ? 'true' : 'false') + '"><span class="grow"><b>Ohio Week · Dec 23–29</b><small>' + (open ? 'Hide goals' : 'Show goals') + '</small></span><span class="pill">' + n + ' / 3 gym lifts</span></button>';
+    if (open) {
+      h += '<ul><li>Gym days: Sat 26 Push · Sun 27 Pull · Mon 28 Legs</li><li>Steps: 10k/day (grandma\'s basement treadmill)</li><li>Food: Protein first · eat off a plate (no grazing) · 15–20 min walk after big meals</li></ul>';
+    }
+    return h + '</section>';
+  }
+  function nextWeekday(start, dow) {
+    let k = start;
+    while (AF.dowMon(k) !== dow) k = AF.addDays(k, 1);
+    return k;
+  }
+  function splitRow(dow) {
+    const k = nextWeekday('2026-12-30', dow);
+    const day = AF.dayFor(PE, k);
+    const sub = day.items[0] ? AF.resolveEx(day.items[0].id, PE).n + (day.items.length > 1 ? ' · ' + (day.items.length - 1) + ' more' : '') : (day.note || 'Open');
+    return '<div class="dayline"><button class="dayrow" data-a="openDay" data-date="' + k + '"><span class="datebox"><b>' + AF.DOW[dow] + '</b><span>' + AF.pkey(k).getDate() + '</span></span><span class="grow"><b>' + esc(day.title) + '</b><small>' + esc(sub) + '</small></span><span class="chev">›</span></button></div>';
+  }
   function viewPlan() {
     const k = AF.today(), ws = AF.weekStart(k);
     let h = '<header class="top"><div><p class="kicker">Plan</p><h1>' + esc(AF.fmtRange(ws)) + '</h1></div></header>';
+    if (AF.ohioBanner(k)) {
+      h += ohioGoals(k);
+      h += '<h2>Ohio Week (Dec 23–29)</h2><div class="stack">';
+      for (let d = '2026-12-23'; d <= '2026-12-29'; d = AF.addDays(d, 1)) h += ohioDayCard(d);
+      h += '</div>';
+      h += '<h2>Regular Weekly Split · resumes Dec 30</h2><div class="stack">';
+      for (let i = 0; i < 7; i++) h += splitRow(i);
+      h += '</div>';
+      h += '<p class="fine">Edits stay on this phone. History is never rewritten.</p>';
+      return h;
+    }
     h += '<h2>This week</h2><div class="stack">';
     for (let i = 0; i < 7; i++) h += dayRow(AF.addDays(ws, i), true);
     h += '</div>';
@@ -431,13 +486,13 @@
     h += '<p class="fine">Edits stay on this phone. History is never rewritten.</p>';
     return h;
   }
-  function dayRow(k, big) {
+  function dayRow(k, big, fixed) {
     const day = AF.dayFor(PE, k);
     const done = loggedOn(k);
     const now = k === AF.today();
     const active = S.active && S.active.date === k;
     const sub = active ? 'In progress' : done ? 'Logged · ' + (done.title || day.title) : (day.items[0] ? AF.resolveEx(day.items[0].id, PE).n + (day.items.length > 1 ? ' · ' + (day.items.length - 1) + ' more' : '') : (day.note || 'Open'));
-    return '<div class="dayline"><button class="dayrow ' + (now ? 'now' : '') + (done ? ' did' : '') + '" data-a="openDay" data-date="' + k + '"><span class="datebox"><b>' + AF.DOW[AF.dowMon(k)] + '</b><span>' + AF.pkey(k).getDate() + '</span></span><span class="grow"><b>' + esc(day.title) + '</b><small>' + esc(sub) + '</small></span>' + (done ? '<span class="tick">' + CHECK + '</span>' : '<span class="chev">›</span>') + '</button><button class="movebtn" data-a="openMoveDay" data-date="' + k + '" aria-label="Move ' + AF.DOW[AF.dowMon(k)] + '">Move</button></div>';
+    return '<div class="dayline"><button class="dayrow ' + (now ? 'now' : '') + (done ? ' did' : '') + '" data-a="openDay" data-date="' + k + '"><span class="datebox"><b>' + AF.DOW[AF.dowMon(k)] + '</b><span>' + AF.pkey(k).getDate() + '</span></span><span class="grow"><b>' + esc(day.title) + '</b><small>' + esc(sub) + '</small></span>' + (done ? '<span class="tick">' + CHECK + '</span>' : '<span class="chev">›</span>') + '</button>' + (fixed ? '' : '<button class="movebtn" data-a="openMoveDay" data-date="' + k + '" aria-label="Move ' + AF.DOW[AF.dowMon(k)] + '">Move</button>') + '</div>';
   }
 
   function exerciseOptions() {
@@ -1041,6 +1096,11 @@
     },
     different() { UI.mode = 'different'; paintSheet(); },
     logSheet() { openActive(viewDate(), null); },
+    logWalk() {
+      const meta = AF.ohioMeta(viewDate());
+      openActive(viewDate(), 'walk', meta && meta.walkMin);
+    },
+    toggleOhio() { UI.ohioOpen = UI.ohioOpen === false; render(); },
     startEmpty() { startDay(viewDate(), { kind: 'lift', code: 'CUSTOM', title: 'Workout', place: 'crunch', note: 'Add whatever you want.', items: [], optional: [] }); },
     startCode(el) {
       UI.mode = null;
@@ -1094,7 +1154,7 @@
       render();
     },
     check3(el) {
-      const k = viewDate();
+      const k = el.dataset.date || viewDate();
       const id = el.dataset.id;
       if (!S.checks || typeof S.checks !== 'object') S.checks = {};
       S.checks[k] = S.checks[k] || {};
