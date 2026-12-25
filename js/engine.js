@@ -389,6 +389,27 @@
     '2026-12-29': { kind: 'active', title: 'Travel Home / Active', note: '10k steps + Bible · stretch if stiff', walk: true },
   };
   function ohioMeta(k) { return OHIO[k] || null; }
+  function scoreFromCount(n) {
+    n = Math.max(0, Math.min(3, n | 0));
+    return [0, 33, 67, 100][n];
+  }
+  function rollAverage(end, span, first, scoreOf) {
+    if (!first || !end || first > end) return 0;
+    let from = addDays(end, 1 - span);
+    if (first > from) from = first;
+    let sum = 0, days = 0;
+    for (let k = from; k <= end; k = addDays(k, 1)) {
+      sum += scoreOf(k) || 0;
+      days++;
+    }
+    return days ? Math.round(sum / days) : 0;
+  }
+  function daysWon(first, end, scoreOf) {
+    if (!first || !end || first > end) return 0;
+    let n = 0;
+    for (let k = first; k <= end; k = addDays(k, 1)) if ((scoreOf(k) || 0) === 100) n++;
+    return n;
+  }
   function bibleReading(k) {
     const fixed = {
       '2026-12-23': 'Luke 1:26–56',
@@ -693,7 +714,7 @@
     dkey: dkey, pkey: pkey, addDays: addDays, dowMon: dowMon, weekStart: weekStart, today: today, setToday: setToday, isPreview: isPreview, chicagoKey: chicagoKey, chicagoHour: chicagoHour,
     fmtMon: fmtMon, fmtLong: fmtLong, fmtRange: fmtRange, fmtTime: fmtTime, diffDays: diffDays, clone: clone, uid: uid,
     defaultWeek: defaultWeek, resolveEx: resolveEx, migrateStore: migrateStore, migratePlan: migratePlan, load: load,
-    normalizeDay: normalizeDay, dayFor: dayFor, ohioMeta: ohioMeta, ohioBanner: ohioBanner, bibleReading: bibleReading, setDay: setDay, setTemplateDay: setTemplateDay, swapDays: swapDays,
+    normalizeDay: normalizeDay, dayFor: dayFor, ohioMeta: ohioMeta, ohioBanner: ohioBanner, bibleReading: bibleReading, scoreFromCount: scoreFromCount, rollAverage: rollAverage, daysWon: daysWon, setDay: setDay, setTemplateDay: setTemplateDay, swapDays: swapDays,
     alternatives: alternatives, libraryGroups: libraryGroups, lastPerf: lastPerf, suggest: suggest, prefill: prefill,
     topSeries: topSeries, chartValue: chartValue, countsAsCrunch: countsAsCrunch, crunchSet: crunchSet, recoveryMap: recoveryMap,
     wOut: wOut, wIn: wIn, unitOf: unitOf, unitLabel: unitLabel, prescript: prescript, lastLine: lastLine, loggedLine: loggedLine,

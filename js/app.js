@@ -356,6 +356,31 @@
     return !!c[id];
   }
   function checkCount(k) { return CHECK3.filter(x => checkOn(k, x.id)).length; }
+  function dayScore(k) { return AF.scoreFromCount(checkCount(k)); }
+  function firstCheckDay() {
+    const dates = {};
+    Object.keys(S.checks || {}).forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k)) dates[k] = 1; });
+    (S.workouts || []).forEach(w => { if (w && w.endedAt && w.date) dates[w.date] = 1; });
+    return Object.keys(dates).sort().find(k => checkCount(k) > 0) || null;
+  }
+  function rollStats(end) {
+    const first = firstCheckDay();
+    return {
+      d7: AF.rollAverage(end, 7, first, dayScore),
+      d30: AF.rollAverage(end, 30, first, dayScore),
+      won: AF.daysWon(first, end, dayScore),
+    };
+  }
+  function scoreCard(k) {
+    const score = dayScore(k);
+    const roll = rollStats(AF.today());
+    const won = score === 100;
+    return '<section class="score s' + score + '" aria-label="Daily score ' + score + ' of 100">'
+      + '<div class="sky" aria-hidden="true"><i class="star a"></i><i class="star b"></i><i class="star c"></i><i class="star d"></i><i class="sun"></i><i class="horizon"></i></div>'
+      + '<div class="scoretop"><div><b>' + score + '</b><span>of 100</span></div>' + (won ? '<em>100 · Day Won</em>' : '<em>' + checkCount(k) + ' of 3</em>') + '</div>'
+      + '<div class="rolls"><span><b>' + roll.d7 + '</b>7-day avg</span><span><b>' + roll.d30 + '</b>30-day avg</span><span><b>' + roll.won + '</b>days won</span></div>'
+      + '</section>';
+  }
   function markWorkout(k) {
     if (!k) return;
     if (!S.checks || typeof S.checks !== 'object') S.checks = {};
@@ -392,6 +417,7 @@
     const other = S.active && !activeHere;
     const chip = k === real ? 'Today' : AF.fmtLong(k);
     let h = '<header class="top"><div><p class="kicker">' + esc(AF.fmtLong(k)) + '</p><h1>' + esc(day.title) + '</h1></div><button class="datechip" data-a="pickDate">' + esc(chip) + '</button></header>';
+    h += scoreCard(k);
     if (k !== real) h += '<p class="lede" style="margin:-6px 2px 12px">Logging a past day. No future dates.</p>';
     if (badStore) h += '<div class="banner">Saved data could not be read. A copy is still on this phone.</div>';
     if (AF.ohioBanner(k)) h += ohioGoals(k);
@@ -441,7 +467,7 @@
   }
   function gymLifts(k) { return AF.crunchSet(S, AF.weekStart(k)).size; }
   function ohioGoals(k) {
-    const open = UI.ohioOpen !== false;
+    const open = UI.ohioOpen === true;
     const n = ohioLifts();
     let h = '<section class="card ohio"><button class="ohiohead" data-a="toggleOhio" aria-expanded="' + (open ? 'true' : 'false') + '"><span class="grow"><b>Ohio Week · Dec 23–29</b><small>' + (open ? 'Hide goals' : 'Show goals') + '</small></span><span class="pill">' + n + ' / 3 gym lifts</span></button>';
     if (open) {
@@ -536,7 +562,9 @@
     const acts = weekLogs.filter(isActivity).length;
     const ids = exerciseOptions();
     if (!UI.chart || ids.indexOf(UI.chart) < 0) UI.chart = ids[0] || null;
+    const roll = rollStats(k);
     let h = '<header class="top"><div><p class="kicker">History</p><h1>' + esc(AF.fmtRange(ws)) + '</h1></div></header>';
+    h += '<section class="card rolls historyrolls"><span><b>' + roll.d7 + '</b>7-day avg</span><span><b>' + roll.d30 + '</b>30-day avg</span><span><b>' + roll.won + '</b>days won</span></section>';
     h += '<section class="card weekstat"><div><b>' + lifts + '</b><span>of 4 lifts</span></div><div><b>' + acts + '</b><span>activities</span></div></section>';
     h += monthCal(k);
     if (ids.length) {
@@ -571,7 +599,7 @@
       const key = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
       const future = key > AF.today();
       const n = checkCount(key);
-      cells += '<button class="cal ' + (key === k ? 'now' : '') + (have[key] ? ' hit' : '') + (future ? ' future' : '') + ' c' + n + '" data-a="calDay" data-date="' + key + '"' + (future ? ' disabled' : '') + '><span>' + day + '</span><i></i></button>';
+      cells += '<button class="cal ' + (key === k ? 'now' : '') + (have[key] ? ' hit' : '') + (future ? ' future' : '') + ' c' + n + (n === 3 ? ' won' : '') + '" data-a="calDay" data-date="' + key + '"' + (future ? ' disabled' : '') + '><span>' + day + '</span><i></i></button>';
     }
     return '<section class="card calcard"><div class="cals">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => '<b>' + x + '</b>').join('') + cells + '</div></section>';
   }

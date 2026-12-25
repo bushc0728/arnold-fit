@@ -195,6 +195,13 @@ assert.strictEqual(AF.bibleReading('2026-12-31'), 'Psalm 121');
 assert.strictEqual(AF.bibleReading('2027-01-01'), 'Proverbs 1');
 assert.strictEqual(AF.bibleReading('2027-01-31'), 'Proverbs 31');
 assert.strictEqual(AF.bibleReading('2027-02-02'), 'Proverbs 2');
+assert.deepStrictEqual([0, 1, 2, 3].map(AF.scoreFromCount), [0, 33, 67, 100]);
+const scores = { '2026-12-23': 100, '2026-12-24': 67, '2026-12-25': 0 };
+const scoreOf = k => scores[k] || 0;
+assert.strictEqual(AF.rollAverage('2026-12-25', 7, '2026-12-23', scoreOf), Math.round((100 + 67 + 0) / 3));
+assert.strictEqual(AF.rollAverage('2026-12-25', 7, null, scoreOf), 0);
+assert.strictEqual(AF.daysWon('2026-12-23', '2026-12-25', scoreOf), 1);
+assert.strictEqual(AF.rollAverage('2026-12-30', 7, '2026-12-23', scoreOf), Math.round(67 / 7));
 assert.strictEqual(JSON.stringify(ohioPlan), ohioRaw, 'Ohio week does not rewrite the saved plan');
 
 const fresh = AF.migratePlan({});
