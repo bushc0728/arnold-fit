@@ -317,6 +317,7 @@
       try { if (!storage.getItem(STORE_KEY + '.backup-v2.9')) storage.setItem(STORE_KEY + '.backup-v2.9', raw); } catch (e) {}
       try { if (!storage.getItem(STORE_KEY + '.backup-v3.2')) storage.setItem(STORE_KEY + '.backup-v3.2', raw); } catch (e) {}
       try { if (!storage.getItem(STORE_KEY + '.backup-v3.3')) storage.setItem(STORE_KEY + '.backup-v3.3', raw); } catch (e) {}
+      try { if (!storage.getItem(STORE_KEY + '.backup-v4.0')) storage.setItem(STORE_KEY + '.backup-v4.0', raw); } catch (e) {}
     }
     let plan = null, badPlan = false;
     if (praw) {
@@ -329,6 +330,7 @@
     if (!badPlan && praw) {
       try { if (!storage.getItem(PLAN_KEY + '.backup-v3.2')) storage.setItem(PLAN_KEY + '.backup-v3.2', praw); } catch (e) {}
       try { if (!storage.getItem(PLAN_KEY + '.backup-v3.3')) storage.setItem(PLAN_KEY + '.backup-v3.3', praw); } catch (e) {}
+      try { if (!storage.getItem(PLAN_KEY + '.backup-v4.0')) storage.setItem(PLAN_KEY + '.backup-v4.0', praw); } catch (e) {}
     }
     const hadFit = !!(plan && plan.fit && Array.isArray(plan.fit.template) && plan.fit.template.length === 7);
     const priorFitV = plan && plan.fit ? (plan.fit.v || 1) : 0;
