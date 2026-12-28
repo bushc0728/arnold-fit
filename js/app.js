@@ -129,29 +129,52 @@
     for (let i = 0; i < 7; i++) {
       const k = AF.addDays(start, i);
       const future = k > AF.today();
-      h += '<button class="daychip ' + (k === sel ? 'on' : '') + (k === AF.today() ? ' today' : '') + '" data-a="pickDay" data-date="' + k + '"' + (future ? ' disabled' : '') + '><small>' + AF.DOW[AF.dowMon(k)] + '</small><b>' + AF.pkey(k).getDate() + '</b></button>';
+      const letter = ['M', 'T', 'W', 'T', 'F', 'S', 'S'][AF.dowMon(k)];
+      h += '<button class="daychip ' + (k === sel ? 'on' : '') + (k === AF.today() ? ' today' : '') + '" data-a="pickDay" data-date="' + k + '"' + (future ? ' disabled' : '') + '><small>' + letter + '</small><b>' + AF.pkey(k).getDate() + '</b>' + (dayScore(k) === 100 ? '<i class="wondot"></i>' : '') + '</button>';
     }
     h += '</div><button class="iconbtn" data-a="stripNav" data-n="7" aria-label="Next days"' + (nextOff ? ' disabled' : '') + '>›</button>';
     h += '<button class="iconbtn" data-a="pickDate" aria-label="Calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg></button></div>';
     return h;
   }
+  function gaugeSVG(score) {
+    const lit = Math.round((score / 100) * 48);
+    let ticks = '';
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2 - Math.PI / 2;
+      const x1 = 50 + Math.cos(a) * 34, y1 = 50 + Math.sin(a) * 34;
+      const x2 = 50 + Math.cos(a) * 46, y2 = 50 + Math.sin(a) * 46;
+      ticks += '<line x1="' + x1.toFixed(2) + '" y1="' + y1.toFixed(2) + '" x2="' + x2.toFixed(2) + '" y2="' + y2.toFixed(2) + '" class="' + (i < lit ? 'on' : '') + '"/>';
+    }
+    return '<svg class="gauge' + (score === 100 ? ' full' : '') + '" viewBox="0 0 100 100" aria-hidden="true">' + ticks + '</svg>';
+  }
+  function winStreak() {
+    let k = AF.today();
+    if (dayScore(k) !== 100) k = AF.addDays(k, -1);
+    let n = 0;
+    while (dayScore(k) === 100) { n++; k = AF.addDays(k, -1); }
+    return n;
+  }
   function scoreCard(k) {
     const score = dayScore(k);
     const roll = rollStats(AF.today());
+    const streak = winStreak();
+    const sub = score === 100 ? 'DAY WON' : checkCount(k) + '/3 DONE';
     return '<section class="score s' + score + '" aria-label="Daily score ' + score + ' of 100">'
-      + '<div class="sky" aria-hidden="true"><i class="sun"></i><i class="horizon"></i></div>'
-      + '<div class="scoreline"><b>' + score + '</b>' + (score === 100 ? '<span class="won">DAY WON</span>' : '') + '</div>'
-      + '<div class="metrics">Days Won ' + roll.won + '</div>'
+      + gaugeSVG(score)
+      + '<div class="scoremid"><b>' + score + '</b><span class="' + (score === 100 ? 'won' : '') + '">' + sub + '</span></div>'
+      + '<div class="scorestat"><b>' + roll.won + ' DAYS WON</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-2.8 7.4-7 9-4.2-1.6-7-4.5-7-9V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><small>' + (streak ? 'WIN STREAK ' + streak : 'TOTAL WINS') + '</small></div>'
       + '</section>';
   }
+  function checkIcon(id) {
+    if (id === 'steps') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15c2-1 3-4 4-7 2 1 3 3 4 3s2-2 4-2 3 2 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M5 18h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+    if (id === 'workout') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9v6M18 9v6M4 10v4M20 10v4M6 12h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h6a3 3 0 0 1 3 3v11H8a3 3 0 0 0-3 3V5zM19 5h-6a3 3 0 0 0-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+  }
   function checksCard(k) {
-    const tags = tagsOn(k);
+    const labels = { steps: '10K STEPS', workout: 'WORKOUT', bible: 'BIBLE' };
     return '<section class="group">' + CHECK3.map(x => {
       const on = checkOn(k, x.id);
-      let sub = '';
-      if (x.id === 'workout' && tags.length && !(tags.length === 1 && tags[0] === 'Workout')) sub = '<small>' + esc(tags.join(' · ')) + '</small>';
-      const label = x.id === 'workout' && tags.length ? 'Workout · ' + tags.map(tagLabel).join(' · ') : x.label;
-      return '<button class="check ' + (on ? 'on' : '') + '" data-a="check3" data-id="' + x.id + '" data-date="' + k + '" aria-pressed="' + (on ? 'true' : 'false') + '"><span class="dot">' + CHECK + '</span><span class="grow"><b>' + esc(x.id === 'workout' ? 'Workout' : x.label) + '</b>' + sub + '</span></button>';
+      return '<button class="check ' + (on ? 'on' : '') + '" data-a="check3" data-id="' + x.id + '" data-date="' + k + '" aria-pressed="' + (on ? 'true' : 'false') + '"><span class="cicon">' + checkIcon(x.id) + '</span><span class="grow"><b>' + labels[x.id] + '</b></span><span class="dot">' + CHECK + '</span></button>';
     }).join('') + '</section>';
   }
   function pillGrid(k) {
@@ -165,41 +188,44 @@
       });
       h += '</div>';
     }
-    h += '<div class="addrow"><input id="customAct" maxlength="40" placeholder="Type any activity…" value="' + esc(UI.customName || '') + '"><button class="addbtn" data-a="saveCustom">Add</button></div>';
+    h += '<div class="addrow"><input id="customAct" maxlength="40" placeholder="Type any activity..." value="' + esc(UI.customName || '') + '"><button class="addbtn" data-a="saveCustom">ADD</button></div>';
     return h;
   }
   function viewToday() {
     const k = viewDate();
-    let h = dateStrip();
-    if (k !== AF.today()) h += '<p class="fine">Logging ' + esc(shortDate(k)) + '.</p>';
+    const past = k !== AF.today();
+    let h = '<header class="top"><h1>' + (past ? esc(AF.DOW[AF.dowMon(k)].toUpperCase() + ' ' + AF.pkey(k).getDate()) : 'TODAY') + '</h1>';
+    if (past) h += '<button class="backtoday" data-a="backToday">Back to Today</button>';
+    h += '</header>';
+    h += dateStrip();
     h += scoreCard(k);
     h += checksCard(k);
-    h += '<section class="session">';
+    h += '<h2>LOG ACTIVITY</h2><section class="session">';
     h += pillGrid(k);
     h += '</section>';
     return h;
   }
   function viewTrain() {
-    let h = '<header class="top"><h1>Train</h1></header>';
-    const k = viewDate();
-    ['PUSH', 'PULL', 'LEGS', 'ARMS'].forEach(code => {
-      const i = (PE.fit.template || []).findIndex(d => d && d.code === code);
-      const day = i >= 0 ? AF.normalizeDay(AF.clone(PE.fit.template[i]), PE) : null;
-      if (!day) return;
-      const open = UI.openCode === code;
-      h += '<button class="choice" data-a="toggleSplit" data-code="' + code + '"><b>' + esc(day.title) + '</b><small>' + AF.DOW[i] + ' · ' + (day.items || []).length + ' exercises</small></button>';
-      if (open) {
-        h += '<section class="group ref">';
-        let prev = '';
-        (day.items || []).forEach(it => {
-          const lib = AF.resolveEx(it.id, PE);
-          if (it.section && it.section !== prev) h += '<p class="refsec">' + esc(it.section) + (it.sectionNote ? ' · ' + esc(it.sectionNote) : '') + '</p>';
-          prev = it.section || '';
-          h += '<div class="refrow"><b>' + esc(lib.n) + '</b><span>' + esc(AF.prescript(it, 'lb', PE)) + '</span></div>';
-        });
-        h += '<button class="go" data-a="logTag" data-tag="workout">Log Workout</button></section>';
-      }
+    let h = '<header class="top"><h1>TRAIN</h1></header>';
+    const code = UI.openCode || 'PUSH';
+    h += '<div class="segtrain">';
+    ['PUSH', 'PULL', 'LEGS', 'ARMS'].forEach(c => {
+      h += '<button class="' + (c === code ? 'on' : '') + '" data-a="toggleSplit" data-code="' + c + '">' + c + '</button>';
     });
+    h += '</div>';
+    const i = (PE.fit.template || []).findIndex(d => d && d.code === code);
+    const day = i >= 0 ? AF.normalizeDay(AF.clone(PE.fit.template[i]), PE) : null;
+    if (day) {
+      h += '<section class="group ref">';
+      let prev = '';
+      (day.items || []).forEach(it => {
+        const lib = AF.resolveEx(it.id, PE);
+        if (it.section && it.section !== prev) h += '<p class="refsec">' + esc(it.section) + (it.sectionNote ? ' · ' + esc(it.sectionNote) : '') + '</p>';
+        prev = it.section || '';
+        h += '<div class="refrow"><b>' + esc(lib.n) + '</b><span class="badge">' + esc(AF.prescript(it, 'lb', PE)) + '</span></div>';
+      });
+      h += '<button class="go" data-a="logTag" data-tag="workout">LOG WORKOUT</button></section>';
+    }
     return h;
   }
   function heatMonth(k) {
@@ -238,8 +264,8 @@
       if (tagOf(w) === 'workout') liftDays[w.date] = 1;
     });
     const lifts = Object.keys(liftDays).length;
-    let h = '<header class="top"><h1>History</h1></header>';
-    h += '<p class="stripstat">Days Won ' + roll.won + ' · This Week ' + lifts + '/4</p>';
+    let h = '<header class="top"><h1>HISTORY</h1></header>';
+    h += '<div class="stats"><div class="stat"><b>' + roll.won + '</b><span>DAYS WON</span></div><div class="stat"><b>' + lifts + '/4</b><span>THIS WEEK</span></div></div>';
     h += '<h2>Consistency</h2>' + heatMonth(k);
     h += '<h2>History</h2>' + recentDays();
     return h;
@@ -381,7 +407,8 @@
       haptic(10);
       render();
     },
-    toggleSplit(el) { UI.openCode = UI.openCode === el.dataset.code ? null : el.dataset.code; render(); },
+    toggleSplit(el) { UI.openCode = el.dataset.code; render(); },
+    backToday() { UI.logDate = null; UI.stripEnd = null; UI.tab = 'today'; render(); },
   };
   document.body.addEventListener('click', ev => {
     const t = ev.target.closest('[data-a]');

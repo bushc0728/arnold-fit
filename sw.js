@@ -1,5 +1,5 @@
 /* Arnold Fit service worker — offline shell. Bump CACHE when shipping a new build. */
-const CACHE = 'arnoldfit-v4.1.2';
+const CACHE = 'arnoldfit-v4.2.0';
 const ASSETS = [
   './',
   './index.html',
