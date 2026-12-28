@@ -4,15 +4,11 @@
   const AF = window.AF;
   const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const PILLS = [
-    { id: 'push', label: 'Push', lift: true },
-    { id: 'pull', label: 'Pull', lift: true },
-    { id: 'legs', label: 'Legs', lift: true },
-    { id: 'arms', label: 'Arms', lift: true },
-    { id: 'walk', label: 'Walk', lift: false },
+    { id: 'workout', label: 'Workout', lift: true },
     { id: 'hockey', label: 'Hockey', lift: false },
     { id: 'mtb', label: 'MTB', lift: false },
+    { id: 'walk', label: 'Walk', lift: false },
     { id: 'run', label: 'Run', lift: false },
-    { id: 'other', label: 'Other', lift: false },
   ];
   const CHECK3 = [{ id: 'steps', label: '10k Steps' }, { id: 'workout', label: 'Workout' }, { id: 'bible', label: 'Bible' }];
   const UI = { tab: 'today', mode: null, logDate: null, stripEnd: null, openCode: null, dateCursor: null, note: '' };
@@ -48,29 +44,36 @@
     return (S.workouts || []).filter(w => w && w.date === k && w.endedAt);
   }
   function tagOf(w) {
-    if (!w) return 'other';
-    if (w.tag) return w.tag;
+    if (!w) return 'custom';
+    if (w.tag === 'custom') return 'custom';
+    if (w.tag && PILLS.some(p => p.id === w.tag)) return w.tag;
     const code = String(w.code || '').toUpperCase();
-    if (code === 'PUSH' || code === 'PULL' || code === 'LEGS' || code === 'ARMS') return code.toLowerCase();
+    if (code === 'PUSH' || code === 'PULL' || code === 'LEGS' || code === 'ARMS' || w.kind === 'lift' || w.place === 'crunch') return 'workout';
     const act = String(w.activity || '').toLowerCase();
-    if (act === 'mtb' || act === 'walk' || act === 'hockey' || act === 'run' || act === 'other') return act;
+    if (act === 'mtb' || act === 'walk' || act === 'hockey' || act === 'run') return act;
     const t = String(w.title || '').toLowerCase();
-    if (/\bpush\b/.test(t)) return 'push';
-    if (/\bpull\b/.test(t)) return 'pull';
-    if (/\blegs?\b/.test(t)) return 'legs';
-    if (/\barms?\b/.test(t)) return 'arms';
     if (/hockey/.test(t)) return 'hockey';
     if (/mtb|mountain|bike/.test(t)) return 'mtb';
     if (/\brun/.test(t)) return 'run';
     if (/walk/.test(t)) return 'walk';
-    if (w.kind === 'lift' || w.place === 'crunch') return 'other';
-    return 'other';
+    if (/\b(push|pull|legs?|arms?|workout)\b/.test(t)) return 'workout';
+    return 'custom';
   }
-  function tagLabel(id) {
+  function tagLabel(w) {
+    const id = typeof w === 'string' ? w : tagOf(w);
+    if (id === 'custom') return (w && w.title) || 'Custom';
     const p = PILLS.find(x => x.id === id);
     return p ? p.label : id;
   }
   function tagsOn(k) {
+    const seen = [];
+    logsOn(k).forEach(w => {
+      const label = tagLabel(w);
+      if (seen.indexOf(label) < 0) seen.push(label);
+    });
+    return seen;
+  }
+  function tagIdsOn(k) {
     const seen = [];
     logsOn(k).forEach(w => {
       const id = tagOf(w);
@@ -148,14 +151,17 @@
       const on = checkOn(k, x.id);
       let sub = '';
       if (x.id === 'bible' && readingLine(k)) sub = '<small>' + esc(readingLine(k)) + '</small>';
-      if (x.id === 'workout' && tags.length) sub = '<small>' + esc(tags.map(tagLabel).join(' · ')) + '</small>';
+      if (x.id === 'workout' && tags.length && !(tags.length === 1 && tags[0] === 'Workout')) sub = '<small>' + esc(tags.join(' · ')) + '</small>';
       const label = x.id === 'workout' && tags.length ? 'Workout · ' + tags.map(tagLabel).join(' · ') : x.label;
       return '<button class="check ' + (on ? 'on' : '') + '" data-a="check3" data-id="' + x.id + '" data-date="' + k + '" aria-pressed="' + (on ? 'true' : 'false') + '"><span class="dot">' + CHECK + '</span><span class="grow"><b>' + esc(x.id === 'workout' ? 'Workout' : x.label) + '</b>' + sub + '</span></button>';
     }).join('') + '</section>';
   }
   function pillGrid(k) {
-    const on = tagsOn(k);
-    return '<div class="pillgrid">' + PILLS.map(p => '<button class="wpill ' + (on.indexOf(p.id) >= 0 ? 'on' : '') + '" data-a="toggleTag" data-tag="' + p.id + '" data-date="' + k + '">' + p.label + '</button>').join('') + '</div>';
+    const on = tagIdsOn(k);
+    let h = '<div class="pillgrid">' + PILLS.map(p => '<button class="wpill ' + (on.indexOf(p.id) >= 0 ? 'on' : '') + '" data-a="toggleTag" data-tag="' + p.id + '" data-date="' + k + '">' + p.label + '</button>').join('');
+    h += '<button class="wpill ' + (UI.customOpen ? 'on' : '') + '" data-a="openCustom">+ Custom</button></div>';
+    if (UI.customOpen) h += '<label class="note"><input id="customAct" maxlength="40" placeholder="Skate, Push, anything" value="' + esc(UI.customName || '') + '"></label><button class="go" data-a="saveCustom">Log custom</button>';
+    return h;
   }
   function viewToday() {
     const k = viewDate();
@@ -163,9 +169,8 @@
     if (k !== AF.today()) h += '<p class="fine">Logging ' + esc(shortDate(k)) + '.</p>';
     h += scoreCard(k);
     h += checksCard(k);
-    h += '<section class="session"><p class="hint">Planned: ' + esc(plannedLabel(k)) + '</p>';
+    h += '<section class="session">';
     h += pillGrid(k);
-    h += '<label class="note"><input id="dayNote" maxlength="80" placeholder="Note, optional" value="' + esc(UI.note || '') + '"></label>';
     h += '</section>';
     return h;
   }
@@ -187,7 +192,7 @@
           prev = it.section || '';
           h += '<div class="refrow"><b>' + esc(lib.n) + '</b><span>' + esc(AF.prescript(it, 'lb', PE)) + '</span></div>';
         });
-        h += '<button class="go" data-a="logTag" data-tag="' + code.toLowerCase() + '">Log ' + esc(day.title) + ' for ' + esc(shortDate(k)) + '</button></section>';
+        h += '<button class="go" data-a="logTag" data-tag="workout">Log Workout</button></section>';
       }
     });
     return h;
@@ -224,8 +229,7 @@
     const liftDays = {};
     (S.workouts || []).forEach(w => {
       if (!w || !w.endedAt || w.date < ws || w.date > we) return;
-      const tag = tagOf(w);
-      if (tag === 'push' || tag === 'pull' || tag === 'legs' || tag === 'arms') liftDays[w.date] = 1;
+      if (tagOf(w) === 'workout') liftDays[w.date] = 1;
     });
     const lifts = Object.keys(liftDays).length;
     let h = '<header class="top"><h1>Progress</h1></header>';
@@ -341,8 +345,27 @@
     },
     toggleTag(el) { toggleTag(el.dataset.date || viewDate(), el.dataset.tag, false); },
     logTag(el) {
-      toggleTag(viewDate(), el.dataset.tag, true);
-      UI.tab = 'today';
+      toggleTag(viewDate(), el.dataset.tag || 'workout', true);
+      toast('Workout logged');
+    },
+    openCustom() { UI.customOpen = !UI.customOpen; render(); },
+    saveCustom() {
+      const k = viewDate();
+      const name = ((document.getElementById('customAct') || {}).value || '').trim();
+      if (!name) { toast('Type the activity'); return; }
+      const known = PILLS.find(p => p.label.toLowerCase() === name.toLowerCase());
+      if (known) { toggleTag(k, known.id, true); UI.customOpen = false; render(); return; }
+      S.workouts = S.workouts || [];
+      S.workouts.push({
+        id: AF.uid(), date: k, endedAt: Date.now(), startedAt: Date.now(),
+        title: name, kind: 'active', code: 'ACT', place: 'off', activity: 'other', tag: 'custom',
+        note: '', exercises: [],
+      });
+      syncWorkout(k);
+      UI.customOpen = false;
+      UI.customName = '';
+      saveStore();
+      haptic(12);
       render();
     },
     toggleSplit(el) { UI.openCode = UI.openCode === el.dataset.code ? null : el.dataset.code; render(); },
@@ -354,7 +377,7 @@
     if (fn) fn(t);
   });
   document.body.addEventListener('input', ev => {
-    if (ev.target && ev.target.id === 'dayNote') UI.note = ev.target.value;
+    if (ev.target && ev.target.id === 'customAct') UI.customName = ev.target.value;
   });
   function render() {
     const y = window.scrollY;
