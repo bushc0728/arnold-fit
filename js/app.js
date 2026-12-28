@@ -158,9 +158,16 @@
   }
   function pillGrid(k) {
     const on = tagIdsOn(k);
-    let h = '<div class="pillgrid">' + PILLS.map(p => '<button class="wpill ' + (on.indexOf(p.id) >= 0 ? 'on' : '') + '" data-a="toggleTag" data-tag="' + p.id + '" data-date="' + k + '">' + p.label + '</button>').join('');
-    h += '<button class="wpill ' + (UI.customOpen ? 'on' : '') + '" data-a="openCustom">+ Custom</button></div>';
-    if (UI.customOpen) h += '<label class="note"><input id="customAct" maxlength="40" placeholder="Skate, Push, anything" value="' + esc(UI.customName || '') + '"></label><button class="go" data-a="saveCustom">Log custom</button>';
+    let h = '<div class="pillgrid">' + PILLS.map(p => '<button class="wpill ' + (on.indexOf(p.id) >= 0 ? 'on' : '') + '" data-a="toggleTag" data-tag="' + p.id + '" data-date="' + k + '">' + p.label + '</button>').join('') + '</div>';
+    const logs = logsOn(k);
+    if (logs.length) {
+      h += '<div class="logged">';
+      logs.forEach(w => {
+        h += '<button class="chipx" data-a="removeLog" data-id="' + esc(w.id) + '">' + esc(tagLabel(w)) + ' ×</button>';
+      });
+      h += '</div>';
+    }
+    h += '<div class="addrow"><input id="customAct" maxlength="40" placeholder="Type any activity…" value="' + esc(UI.customName || '') + '"><button class="addbtn" data-a="saveCustom">Add</button></div>';
     return h;
   }
   function viewToday() {
@@ -215,11 +222,12 @@
     const dates = {};
     (S.workouts || []).forEach(w => { if (w && w.endedAt && w.date) dates[w.date] = 1; });
     Object.keys(S.checks || {}).forEach(k => { if (checkCount(k) > 0) dates[k] = 1; });
-    const keys = Object.keys(dates).sort().reverse().slice(0, 14);
+    const keys = Object.keys(dates).sort().reverse();
     if (!keys.length) return '<section class="group" style="padding:16px"><p class="muted">Logged days show up here.</p></section>';
     return '<section class="group">' + keys.map(k => {
       const tags = tagsOn(k);
-      return '<button class="refrow tap" data-a="jumpDay" data-date="' + k + '"><span><b>' + esc(shortDate(k)) + '</b><small>' + esc(tags.map(tagLabel).join(' · ') || 'Checks only') + '</small></span><span class="scorepill">' + dayScore(k) + '</span></button>';
+      const marks = CHECK3.map(x => '<i class="' + (checkOn(k, x.id) ? 'on' : '') + '">' + (x.id === 'steps' ? 'Steps' : x.label) + '</i>').join('');
+      return '<button class="histrow" data-a="jumpDay" data-date="' + k + '"><span class="grow"><b>' + esc(shortDate(k)) + '</b><small>' + esc(tags.join(' · ') || 'No activity') + '</small><span class="marks">' + marks + '</span></span><span class="scorepill">' + dayScore(k) + '</span></button>';
     }).join('') + '</section>';
   }
   function viewProgress() {
@@ -232,10 +240,10 @@
       if (tagOf(w) === 'workout') liftDays[w.date] = 1;
     });
     const lifts = Object.keys(liftDays).length;
-    let h = '<header class="top"><h1>Progress</h1></header>';
-    h += '<div class="stats"><div class="stat"><b>' + roll.d7 + '</b><span>7-Day Avg</span></div><div class="stat"><b>' + roll.d30 + '</b><span>30-Day Avg</span></div><div class="stat"><b>' + roll.won + '</b><span>Days Won</span></div><div class="stat"><b>' + lifts + '/4</b><span>This Week</span></div></div>';
+    let h = '<header class="top"><h1>History</h1></header>';
+    h += '<p class="stripstat">7-Day ' + roll.d7 + ' · 30-Day ' + roll.d30 + ' · Days Won ' + roll.won + ' · This Week ' + lifts + '/4</p>';
     h += '<h2>Consistency</h2>' + heatMonth(k);
-    h += '<h2>Recent Days</h2>' + recentDays();
+    h += '<h2>History</h2>' + recentDays();
     return h;
   }
   function datesHTML() {
@@ -348,13 +356,13 @@
       toggleTag(viewDate(), el.dataset.tag || 'workout', true);
       toast('Workout logged');
     },
-    openCustom() { UI.customOpen = !UI.customOpen; render(); },
     saveCustom() {
       const k = viewDate();
       const name = ((document.getElementById('customAct') || {}).value || '').trim();
       if (!name) { toast('Type the activity'); return; }
       const known = PILLS.find(p => p.label.toLowerCase() === name.toLowerCase());
-      if (known) { toggleTag(k, known.id, true); UI.customOpen = false; render(); return; }
+      UI.customName = '';
+      if (known) { toggleTag(k, known.id, true); return; }
       S.workouts = S.workouts || [];
       S.workouts.push({
         id: AF.uid(), date: k, endedAt: Date.now(), startedAt: Date.now(),
@@ -362,10 +370,17 @@
         note: '', exercises: [],
       });
       syncWorkout(k);
-      UI.customOpen = false;
-      UI.customName = '';
       saveStore();
       haptic(12);
+      render();
+    },
+    removeLog(el) {
+      const w = (S.workouts || []).find(x => x.id === el.dataset.id);
+      if (!w) return;
+      S.workouts = S.workouts.filter(x => x.id !== w.id);
+      syncWorkout(w.date);
+      saveStore();
+      haptic(10);
       render();
     },
     toggleSplit(el) { UI.openCode = UI.openCode === el.dataset.code ? null : el.dataset.code; render(); },
@@ -378,6 +393,12 @@
   });
   document.body.addEventListener('input', ev => {
     if (ev.target && ev.target.id === 'customAct') UI.customName = ev.target.value;
+  });
+  document.body.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && ev.target && ev.target.id === 'customAct') {
+      ev.preventDefault();
+      actions.saveCustom();
+    }
   });
   function render() {
     const y = window.scrollY;
