@@ -39,7 +39,6 @@
     const d = AF.pkey(k);
     return AF.DOW[AF.dowMon(k)] + ' ' + d.getDate();
   }
-  function readingLine(k) { return (AF.bibleReading(k) || '').replace(/ & /g, ' · '); }
   function logsOn(k) {
     return (S.workouts || []).filter(w => w && w.date === k && w.endedAt);
   }
@@ -142,7 +141,7 @@
     return '<section class="score s' + score + '" aria-label="Daily score ' + score + ' of 100">'
       + '<div class="sky" aria-hidden="true"><i class="sun"></i><i class="horizon"></i></div>'
       + '<div class="scoreline"><b>' + score + '</b>' + (score === 100 ? '<span class="won">DAY WON</span>' : '') + '</div>'
-      + '<div class="metrics">7-Day ' + roll.d7 + ' · 30-Day ' + roll.d30 + ' · Days Won ' + roll.won + '</div>'
+      + '<div class="metrics">Days Won ' + roll.won + '</div>'
       + '</section>';
   }
   function checksCard(k) {
@@ -150,7 +149,6 @@
     return '<section class="group">' + CHECK3.map(x => {
       const on = checkOn(k, x.id);
       let sub = '';
-      if (x.id === 'bible' && readingLine(k)) sub = '<small>' + esc(readingLine(k)) + '</small>';
       if (x.id === 'workout' && tags.length && !(tags.length === 1 && tags[0] === 'Workout')) sub = '<small>' + esc(tags.join(' · ')) + '</small>';
       const label = x.id === 'workout' && tags.length ? 'Workout · ' + tags.map(tagLabel).join(' · ') : x.label;
       return '<button class="check ' + (on ? 'on' : '') + '" data-a="check3" data-id="' + x.id + '" data-date="' + k + '" aria-pressed="' + (on ? 'true' : 'false') + '"><span class="dot">' + CHECK + '</span><span class="grow"><b>' + esc(x.id === 'workout' ? 'Workout' : x.label) + '</b>' + sub + '</span></button>';
@@ -241,7 +239,7 @@
     });
     const lifts = Object.keys(liftDays).length;
     let h = '<header class="top"><h1>History</h1></header>';
-    h += '<p class="stripstat">7-Day ' + roll.d7 + ' · 30-Day ' + roll.d30 + ' · Days Won ' + roll.won + ' · This Week ' + lifts + '/4</p>';
+    h += '<p class="stripstat">Days Won ' + roll.won + ' · This Week ' + lifts + '/4</p>';
     h += '<h2>Consistency</h2>' + heatMonth(k);
     h += '<h2>History</h2>' + recentDays();
     return h;
