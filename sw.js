@@ -1,5 +1,5 @@
 /* Arnold Fit service worker — offline shell. Bump CACHE when shipping a new build. */
-const CACHE = 'arnoldfit-v4.2.0';
+const CACHE = 'arnoldfit-v4.2.1';
 const ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,8 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
+  './icons/favicon-32.png',
+  './icons/icon.svg',
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
